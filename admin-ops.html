@@ -385,6 +385,26 @@
   #tab-set .grid{align-items:stretch!important;} #tab-set .grid>.card{margin:0!important;} #tab-set #piiLogCard{grid-column:1/-1;}
 }
 </style>
+<style id="v64portrait">
+/* ★[v110.64] 휴대폰 세로 화면 : 설정 탭이 두 칸(관리자 계정 | 시스템)으로 고정돼 글자가 세로로 한 글자씩 꺾이던 것 · 차량 현황표 '일반' '이용가능' 이 두 줄로 쪼개지던 것 · 버튼 글자 꺾임.
+   가로로 돌렸을 때(넓은 화면)는 그대로 둔다. */
+@media (max-width:640px){
+  .grid[style*="grid-template-columns"], #tab-set .grid{grid-template-columns:1fr!important;}
+  #tab-set .grid>.card{min-width:0;}
+  .card-hd{flex-wrap:wrap;gap:8px;}
+  .card-hd h3,.card-hd b{white-space:nowrap;}
+  #piiLogCard .card-hd>span{flex:1 1 100%;}
+  #piiLogCard .card-hd input{flex:1 1 auto;min-width:0;}
+  .fleet th,.fleet td{white-space:nowrap;}
+  .grade,.st,.apill,.acct2-role,.floor-badge{white-space:nowrap;}
+  .btn,.acct2-btn,.tab{white-space:nowrap;}
+  .acct2{flex-wrap:wrap;}
+  .acct2-info{flex:1 1 160px;}
+  .acct2-btns{flex-direction:row!important;flex-wrap:wrap;width:100%;}
+  .ptable td{word-break:keep-all;}
+  .list-item{flex-wrap:wrap;}
+}
+</style>
 </head>
 <body>
 <!-- 관리자 로그인 -->
