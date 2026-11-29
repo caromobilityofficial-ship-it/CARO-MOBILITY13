@@ -1,12 +1,13 @@
 /* ═══════════════════════════════════════════════════════════
-   caro-ble.js — ★v1 블루투스 스마트키 (안드로이드 앱 3.5.0 이상)
+   caro-ble.js — ★v1.1 블루투스 스마트키 (안드로이드 앱 3.5.0 이상 · 아이폰 앱 1.0.0 이상)
    ───────────────────────────────────────────────────────────
    무엇: 지하 주차장처럼 차 단말이 통신을 못 하는 곳에서도, 폰 블루투스로 차 문을 바로 열고 잠근다.
    방법: ① 이용 시간이 되면 서버(issueBleKey)에서 이 예약 전용 디지털 키를 받아 둔다 (본인 · 유효 예약 · 정지 아님을 서버가 확인).
          ② [문 열기]·[문 잠금] 을 누르면 먼저 블루투스로 차를 찾아(약 4초) 바로 실행한다.
          ③ 차가 근처에 없거나 블루투스가 안 되면 예전처럼 서버 명령으로 보낸다 (아무것도 달라지지 않음).
    권한: 처음 쓸 때 '블루투스 스마트키' 안내 창 → 안드로이드 '근처 기기' 권한 창 → (꺼져 있으면) 블루투스 켜기 창.
-   제외: 웹 브라우저 · 아이폰 · 예전 앱(3.4.x 이하)에서는 아무것도 하지 않는다.
+   제외: 웹 브라우저 · 예전 앱(안드로이드 3.4.x 이하)에서는 아무것도 하지 않는다.
+   ★v1.1 아이폰 앱(1.0.0 이상)도 같은 방식으로 동작 — 안내 창 문구만 ‘블루투스’ 권한으로
    ═══════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
@@ -105,7 +106,7 @@
           '<div class="modal-body" style="padding:14px 20px calc(20px + var(--sab,0px));white-space:nowrap;line-height:1.5;font-size:.88rem;color:var(--text-2)">' +
             '<div style="padding:6px 14px;border:1px solid var(--border);border-radius:var(--r);background:var(--silver-light)">' +
             '<div style="display:flex;align-items:center;gap:10px;height:28px">' + '<span aria-hidden="true" style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent,#18191c);display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' + '<span>통신이 안 되는 곳에서도 열고 잠가요</span></div>' +
-            '<div style="display:flex;align-items:center;gap:10px;height:28px">' + '<span aria-hidden="true" style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent,#18191c);display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' + '<span><b style="color:var(--text-1)">‘근처 기기’ 권한</b>을 허용해 주세요</span></div>' +
+            '<div style="display:flex;align-items:center;gap:10px;height:28px">' + '<span aria-hidden="true" style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent,#18191c);display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' + '<span><b style="color:var(--text-1)">' + (st().ios ? '‘블루투스’ 권한' : '‘근처 기기’ 권한') + '</b>을 허용해 주세요</span></div>' +
             '<div style="display:flex;align-items:center;gap:10px;height:28px">' + '<span aria-hidden="true" style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent,#18191c);display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' + '<span>예약 차량에만, 이용 시간에만 쓰여요</span></div>' +
             '<div style="display:flex;align-items:center;gap:10px;height:28px">' + '<span aria-hidden="true" style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent,#18191c);display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' + '<span>위치는 저장하지 않아요</span></div>' +
             '</div>' +
@@ -233,5 +234,5 @@
   setTimeout(tick, 3000);
   setInterval(tick, 60000);
   var hn = 0, hiv = setInterval(function(){ var a = hookCmd(), b = hookLive(); if((a && b) || ++hn > 120) clearInterval(hiv); }, 500);
-  console.log('✅ 블루투스 스마트키 (caro-ble v1)');
+  console.log('✅ 블루투스 스마트키 (caro-ble v1.1)');
 })();

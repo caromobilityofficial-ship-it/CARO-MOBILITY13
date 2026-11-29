@@ -2040,7 +2040,7 @@
 
 /* ═══════════════════════════════════════════════════════════
    CARO MOBILITY — 주행전 사진 10분 잠금 + 반납 체크리스트
-   · 주행전 사진: 대여 시작 후 10분 경과 시 촬영 마감(잠금)
+   · 주행전 사진: 차 문을 처음 연 뒤 10분 경과 시 촬영 마감(잠금) ★v110.66 (예전 : 대여 시작 후 10분)
    · 반납: 위치 선택(지정/다른) 대신 체크리스트(두고 내린 물건/정상 주차/파손)
      → 모두 확인 시 반납 진행(doReturnCar)
 ═══════════════════════════════════════════════════════════ */
@@ -2054,10 +2054,11 @@
   function photoLocked(){
     var res=activeRes(); if(!res) return false;
     if(res.returned) return true;
-    if(!res.start) return false;
-    var start=(res.start instanceof Date)?res.start:new Date(res.start);
-    if(isNaN(start.getTime())) return false;
-    return (Date.now()-start.getTime())>LOCK_MIN*60000;
+    /* ★[v110.66] 마감 = 차 문을 처음 연 뒤 10분 (예전 : 대여 시작 뒤 10분). 문을 열기 전에는 언제든 찍을 수 있다 */
+    var u=res.firstUnlockAt; if(!u) return false;
+    var t=(u instanceof Date)?u.getTime():(u&&u.toDate?u.toDate().getTime():new Date(u).getTime());
+    if(isNaN(t)) return false;
+    return (Date.now()-t)>LOCK_MIN*60000;
   }
   function applyPhotoLock(){
     var box=document.querySelector('#photo-modal-overlay .photo-modal-box'); if(!box) return;
@@ -2073,7 +2074,7 @@
         var hdr=box.querySelector('.photo-modal-header');
         if(hdr&&hdr.parentNode) hdr.parentNode.insertBefore(bn, hdr.nextSibling); else box.insertBefore(bn, box.firstChild);
       }
-      bn.innerHTML='<b>주행전 사진 촬영이 마감되었습니다.</b><br>대여 시작 후 '+LOCK_MIN+'분이 지나 더 이상 촬영할 수 없습니다.';
+      bn.innerHTML='<b>주행전 사진 촬영이 마감되었습니다.</b><br>차 문을 연 지 '+LOCK_MIN+'분이 지나 더 이상 촬영할 수 없습니다.';
       bn.style.display='block';
     } else {
       Array.prototype.forEach.call(items,function(it){ it.style.pointerEvents=''; it.style.opacity=''; });
@@ -2156,7 +2157,7 @@
     if(typeof window.openSideCapture==='function' && !window.openSideCapture._caroLock){
       var _os=window.openSideCapture;
       window.openSideCapture=function(){
-        if(photoLocked()){ toast('대여 시작 후 '+LOCK_MIN+'분이 지나 주행전 사진 촬영이 마감되었습니다.'); return; }
+        if(photoLocked()){ toast('차 문을 연 지 '+LOCK_MIN+'분이 지나 주행전 사진 촬영이 마감되었습니다.'); return; }
         return _os.apply(this,arguments);
       };
       window.openSideCapture._caroLock=1;

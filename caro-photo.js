@@ -8,7 +8,7 @@
           · 아래 큰 버튼 하나 : 다음에 찍을 방향을 알려 주고 바로 카메라
           · [촬영 완료] 는 언제든 누를 수 있다 — 몇 방향을 찍을지는 고객 마음 (다 찍으면 큰 버튼이 '촬영 완료 · 사진 등록')
    그대로 쓰는 것 : 사진 보관(pcarPhotos) · 카메라(openCaroCamera / 앱 카메라) ·
-                  등록(finishPhotoCapture → 서버 저장 · 잠금화면 카드) · 대여 시작 10분 뒤 촬영 마감
+                  등록(finishPhotoCapture → 서버 저장 · 잠금화면 카드) · 차 문을 처음 연 뒤 10분에 촬영 마감 (★v110.66 · 예전 : 대여 시작 10분 뒤)
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
@@ -50,10 +50,12 @@
   function isDone(){ var r = res(); if(!r) return false; return !!doneMap()[keyOf(r)] || Number(r.photoCount) > 0; }
   function blocked(){ return locked() || isDone(); }
   function blockMsg(){ toast(isDone() ? '주행 전 사진은 이미 등록했어요 · 다시 찍을 수 없습니다.' : '주행전 사진 촬영이 마감되었습니다.'); }
+  /* ★[v110.66] 촬영 마감 = 차 문을 처음 연 뒤 10분 (예전 : 예약 시작 뒤 10분 — 늦게 온 고객은 사진을 못 찍어 문도 못 열었다).
+     문을 열기 전에는 언제든 찍을 수 있다 (서버도 사진이 있어야 첫 문 열기를 허락한다) */
   function locked(){
-    var r = res(); if(!r) return false; if(r.returned) return true; if(!r.start) return false;
-    var s = (r.start instanceof Date) ? r.start : (r.start && r.start.toDate ? r.start.toDate() : new Date(r.start));
-    return !isNaN(s) && Date.now() - s.getTime() > LOCK_MIN * 60000;
+    var r = res(); if(!r) return false; if(r.returned) return true;
+    var u = tms(r.firstUnlockAt); if(isNaN(u)) return false;
+    return Date.now() - u > LOCK_MIN * 60000;
   }
   function toast(m){ try{ if(window.showToast) showToast(m); }catch(e){} }
 
@@ -198,7 +200,7 @@
     ov.classList.toggle('dn', dn);
     if(dn){ var pc = Math.max(Number(r && r.photoCount) || 0, dc + n('misc') ? SIDES.concat(['misc']).reduce(function(a, x){ return a + n(x); }, 0) : 0);
       note.className = 'note'; note.innerHTML = IC.ok + '<div><b>주행 전 사진 등록을 마쳤어요' + (pc ? ' (' + pc + '장)' : '') + '.</b><br>한 번 [촬영 완료] 를 누른 뒤에는 다시 찍을 수 없어요.</div>'; }
-    else if(lk){ note.className = 'note lk'; note.innerHTML = IC.lock + '<div><b>주행 전 사진 촬영이 마감되었습니다.</b><br>대여 시작 ' + LOCK_MIN + '분이 지나 더 이상 찍을 수 없어요.</div>'; }
+    else if(lk){ note.className = 'note lk'; note.innerHTML = IC.lock + '<div><b>주행 전 사진 촬영이 마감되었습니다.</b><br>차 문을 연 지 ' + LOCK_MIN + '분이 지나 더 이상 찍을 수 없어요.</div>'; }
     else {
       var prev = r && Number(r.photoCount) > 0 && !(dc || n('misc')) ? '<br><b>이미 ' + Number(r.photoCount) + '장 등록되어 있어요.</b> 더 찍으면 함께 저장됩니다.' : '';
       note.className = 'note'; note.innerHTML = IC.shield + '<div><b>출발 전에 차 네 방향을 찍어 주세요.</b><br>이전 이용자가 낸 흠집을 고객님 책임으로 오해받지 않아요.' + prev + '</div>';
