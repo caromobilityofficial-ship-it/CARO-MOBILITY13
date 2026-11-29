@@ -2512,6 +2512,9 @@ var routeObjs=[];
    4) 갔다가 바로 돌아오는 뾰족한 점(스파이크) 제거
    5) 10분 넘게 기록이 끊기면 선을 이어 그리지 않음(구간 분리) */
 var ROUTE_RAW=false, ROUTE_STAT=null;
+function _perpM(a,b,c){   /* ★[v110.64] 점 b 가 a→c 선에서 옆으로 떨어진 거리(m) */
+  var r=Math.PI/180, k=Math.cos(a.lat*r)*6371000*r, m=6371000*r, cx=(c.lng-a.lng)*k, cy=(c.lat-a.lat)*m, bx=(b.lng-a.lng)*k, by=(b.lat-a.lat)*m, L=Math.sqrt(cx*cx+cy*cy);
+  if(L<1) return Math.sqrt(bx*bx+by*by); var u=Math.max(0,Math.min(1,(bx*cx+by*cy)/(L*L))); var dx=bx-u*cx, dy=by-u*cy; return Math.sqrt(dx*dx+dy*dy); }
 function _hv(a,b){ var R=6371000,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r,
   x=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)*Math.sin(dn/2); return 2*R*Math.asin(Math.sqrt(x)); }
 function cleanRoute(rows){
@@ -2570,6 +2573,11 @@ function cleanRoute(rows){
     while(changed&&guard++<5){ changed=false;
       for(var i=1;i<out.length-1;i++){ var a=out[i-1],b=out[i],c=out[i+1],ab=_hv(a,b),bc=_hv(b,c),ac=_hv(a,c);
         if(ab>120&&bc>120&&ac<Math.min(ab,bc)*0.35){ out.splice(i,1); st.spike++; changed=true; i--; } } }
+    /* ★[v110.64] 달리는 중(시속 40km 이상) 옆으로 튄 점 : 앞뒤 점을 이은 선에서 12m 넘게, 그리고 그 두 점 거리의 35% 넘게 옆으로 벗어난 점은 뺀다.
+       고속도로에서 경로가 톱니처럼 차로 밖으로 튀어 그려지던 것. 굽은 길(나들목 반경 200m 에서도 2m 안쪽) · 교차로 회전 · 유턴(느림)은 걸리지 않는다 */
+    for(var i2=1;i2<out.length-1;i2++){ var a2=out[i2-1],b2=out[i2],c2=out[i2+1];
+      var vb=(b2.v!=null)?b2.v:Math.max(a2.v||0,c2.v||0); if(!(vb>=40)||!(c2.t-a2.t<=8000)) continue;
+      var dv=_perpM(a2,b2,c2), ac2=_hv(a2,c2); if(dv>12&&dv>0.35*ac2){ out.splice(i2,1); st.spike++; i2--; } }
     return out; }).filter(function(s){
       if(s.length<2) return false;
       var far=0; s.forEach(function(q){ far=Math.max(far,_hv(s[0],q)); });
