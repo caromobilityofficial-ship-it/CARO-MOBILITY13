@@ -814,7 +814,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 <script>
 /* ★[v110.20] 화면 버전 자가 점검 — 태블릿 앱·브라우저가 옛 화면을 붙잡고 있으면(캐시) 켤 때·다시 볼 때 스스로 새로 받는다.
    로그인 전 화면에서도 동작한다(예전 자동 업데이트는 로그인 칸에 글자가 들어 있으면 '입력 중' 으로 보고 미뤘다). 같은 버전으로는 3번까지만 시도한다. */
-var CARO_PAGE_VER='110.68';
+var CARO_PAGE_VER='110.69';
 function caroSelfCheck(){
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){ return r.ok?r.text():''; }).then(function(t){
@@ -1350,6 +1350,7 @@ function render(){
     sub('lv-bats', (typeof v.vbat==='number')?(v.vbat<5?'측정 안 됨':(v.vbat<11.6?'방전 주의':(v.vbat>13.2?'충전 중':'정상'))):''); sub('lv-accs', (typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>0)?('끈 지 '+(v.accOffSec<3600?Math.floor(v.accOffSec/60)+'분':Math.floor(v.accOffSec/3600)+'시간')):'');
     if(v.ctx){
       if(v.ctx==='park'){ sub('lv-flrs','주차장'+(v.lift?' · 승강기':'')+(typeof v.floorConf==='number'?' · 신뢰 '+v.floorConf+'%':'')); $('lv-flr').textContent=floorStr(v.floor); }
+      else if(v.ctx==='cand'&&typeof v.alt==='number'&&Math.abs(v.alt)>=0.5){ $('lv-flr').textContent=(v.alt<0?'↓ ':'↑ ')+Math.abs(v.alt).toFixed(1)+'m'; sub('lv-flrs',(v.alt<0?'내려가는 중':'올라가는 중')+' · 층 확인 중'); }   /* ★[v110.69] 주차장으로 확정되기 전(처음 몇 초)에도 깊이를 1초마다 보여 준다 */
       else { var td48=(v.ctx==='tunnel')?tunDepStr(v):''; $('lv-flr').textContent=td48?('-'+v.tunDep+'m'):'—'; sub('lv-flrs',td48?('터널·지하차도 · '+td48):({out:'실외 · 층 없음',cand:'실내 확인중',tunnel:'터널·지하차도 · 층 없음',unknown:'기준 없음'}[v.ctx]||'')); }
     } else sub('lv-flrs','');
     $('lv-alt').textContent=(typeof v.alt==='number')?((v.alt>=0?'+':'')+v.alt.toFixed(1)+'m'+((typeof v.altErr==='number'&&v.altErr>0)?' ±'+v.altErr.toFixed(1):'')):'—';
@@ -2322,7 +2323,7 @@ function remap(){
   IDMAP={};
   FLEET.forEach(function(v){ v.online=false; });   /* ★[v108] 기기 문서가 사라지거나 다른 차에 다시 붙으면 '온라인' 표시가 남지 않게 */
   Object.keys(DEV).forEach(function(devId){
-    var d=DEV[devId], fid=matchCar(d,devId); if(!fid) return;
+    var d=DEV[devId], fid=matchCar(d,devId); try{ bldSeen(devId,d); }catch(e){} if(!fid) return;
     IDMAP[fid]=devId;
     var v=FLEET.find(function(x){return x.id===fid;}); if(!v) return;
     var ls=(d.lastSeen&&d.lastSeen.toDate)?d.lastSeen.toDate():null;
@@ -3153,7 +3154,7 @@ function udpFloorOverlay(dev,d){ var L=UDPL.last[dev]; if(!L||!d) return d; var 
   if(!pk67&&!st67&&m.fix&&!m.dr&&!m.tun&&typeof m.lat==='number'&&typeof m.lng==='number'&&!(typeof m.hacc==='number'&&m.hacc>8)){ o.lat=m.lat; o.lng=m.lng; if(typeof m.spd==='number') o.speed=m.spd; if(typeof m.hdg==='number') o.heading=m.hdg; o.moving=!!m.moving; if(typeof m.sats==='number') o.sats=m.sats; any=true; }
   if(typeof m.ctx==='string'&&typeof m.park==='boolean'){   /* 층 · 상황 (펌웨어 v9.9-57 + 새 중계 서버) */
     o.ctx=m.ctx; o.inPark=m.park; if(m.park&&typeof m.floor==='number') o.floor=m.floor; else if(!m.park) o.floor=1;
-    if(typeof m.alt==='number') o.alt=m.park?m.alt:0; any=true; }
+    if(typeof m.alt==='number') o.alt=(m.park||m.ctx==='cand')?m.alt:0; any=true; }   /* ★[v110.69] 실내 확인 중(들어가는 중)에도 내려간 깊이를 바로 */
   if(!any) return d; o._udpFloor=true; return o; }
 var UDPF={t:0,key:{},tm:null};
 function udpFloorApply(dev){ if(typeof DEV!=='object'||!DEV[dev]) return; var L=UDPL.last[dev], m=L&&L.m; if(!m) return;
@@ -3195,6 +3196,37 @@ function udpBadge(){ try{ var el=document.getElementById('udpchip'); if(!CARO_RE
   el.style.color=ok?'#3ddc84':'#9aa0a6'; el.style.borderColor=ok?'rgba(61,220,132,.6)':'rgba(154,160,166,.5)'; }catch(e){} }
 setInterval(udpBadge,1000); setTimeout(udpCfg,1500);
 
+
+/* ═══ ★[v110.69] 건물 층 높이 함께 쓰기 — 한 기기에서 층 보정을 하면 모든 기기가 그 건물의 한 층 높이를 안다 ═══
+   펌웨어 v9.9-precise68 : 층 보정을 한 기기가 보고에 bmr("위도,경도,한 층 높이" · 0 = 지움)과 bmn(순번)을 싣는다.
+   관제가 그것을 모두가 읽는 문서 settings/floor_bld 에 넣는다 : v = "위도,경도,높이;…"(새것이 앞 · 70곳까지) · s = "기기:순번;…"(이미 넣은 것)
+   기기들은 켠 뒤 · 6시간마다 그 문서를 받고, 관제가 '지금 받아라'(setfloor 값 sync)를 보내면 바로 받는다. */
+var BLD={on:false,ok:false,v:'',s:'',n:0,busy:false,deny:false};
+function bldParseS(s){ var m={}; String(s||'').split(';').forEach(function(x){ var i=x.lastIndexOf(':'); if(i>0){ var n=parseInt(x.slice(i+1),10); if(isFinite(n)) m[x.slice(0,i)]=n; } }); return m; }
+function bldMerge(v,s,dev,bmr,bmn){
+  if(!/^[A-Za-z0-9_-]{1,40}$/.test(String(dev))) return null; bmn=Number(bmn); if(!(bmn>0)||bmn!==Math.floor(bmn)) return null;
+  var seen=bldParseS(s); if((seen[dev]||0)>=bmn) return null;                        /* 이미 넣은 보정 */
+  var p=String(bmr||'').split(','); if(p.length!==3) return null; var la=parseFloat(p[0]), lo=parseFloat(p[1]), fh=parseFloat(p[2]);
+  if(!(la>=33&&la<=39.5&&lo>=124&&lo<=132)||!isFinite(fh)||!(fh===0||(fh>=2.6&&fh<=6))) return null;
+  var L=String(v||'').split(';').filter(function(e){ var q=e.split(','); if(q.length!==3) return false; var a=parseFloat(q[0]), o=parseFloat(q[1]), f=parseFloat(q[2]);
+    if(!isFinite(a)||!isFinite(o)||!(f>=2.6&&f<=6)) return false; return distM(a,o,la,lo)>120; });   /* 같은 건물(입구 120m 안)의 옛 값은 뺀다 */
+  if(fh>0) L.unshift(la.toFixed(5)+','+lo.toFixed(5)+','+fh.toFixed(2));
+  while(L.length>70||L.join(';').length>1850) L.pop();
+  seen[dev]=bmn; var S=Object.keys(seen).sort().map(function(k){ return k+':'+seen[k]; }).join(';');
+  return {v:L.join(';'),s:S,fh:fh,cnt:L.length}; }
+function bldStart(){ if(BLD.on) return; var db=window.FB_DB, FN=window.FB_FN; if(!db||!FN||!FN.onSnapshot||!FN.doc) return; BLD.on=true;
+  try{ FN.onSnapshot(FN.doc(db,'settings','floor_bld'),function(sn){ var d=(sn&&sn.exists&&sn.exists())?(sn.data()||{}):{};
+      BLD.v=typeof d.v==='string'?d.v:''; BLD.s=typeof d.s==='string'?d.s:''; BLD.n=Number(d.n)||0; BLD.ok=true;
+      try{ Object.keys(DEV).forEach(function(k){ bldSeen(k,DEV[k]); }); }catch(e){} },function(){ BLD.on=false; }); }catch(e){ BLD.on=false; } }
+function bldSeen(dev,d){ if(!d||typeof d.bmr!=='string'||typeof d.bmn!=='number') return; bldStart(); if(!BLD.ok||BLD.busy||BLD.deny) return;
+  var r=bldMerge(BLD.v,BLD.s,dev,d.bmr,d.bmn); if(!r) return;
+  var db=window.FB_DB, FN=window.FB_FN; if(!db||!FN||!FN.setDoc) return; BLD.busy=true;
+  var doc={v:r.v,s:r.s,n:BLD.n+1}; try{ if(FN.serverTimestamp) doc.at=FN.serverTimestamp(); }catch(e){}
+  FN.setDoc(FN.doc(db,'settings','floor_bld'),doc).then(function(){ BLD.busy=false; BLD.v=r.v; BLD.s=r.s; BLD.n=doc.n;
+      var sent=0; try{ Object.keys(DEV).slice(0,60).forEach(function(k){ if(k===dev) return; var x=DEV[k]||{}, fv=/precise(\d+)/.exec(String(x.fw||'')); if(!(fv&&+fv[1]>=68)||x.status!=='online'||typeof window.FB_CALL!=='function') return;
+        sent++; window.FB_CALL('staffCommand',{deviceId:k,type:'setfloor',value:'sync'}).then(function(){},function(){}); }); }catch(e){}   /* 켜져 있는 다른 기기에는 '지금 받아라' */
+      toast(r.fh>0?('층 보정을 모든 기기와 함께 씁니다 — 이 건물 한 층 '+r.fh.toFixed(2)+'m · 기억한 건물 '+r.cnt+'곳'+(sent?(' · 기기 '+sent+'대에 바로 알림'):'')):'이 건물의 층 보정을 모든 기기에서 지웠습니다'); },
+    function(e){ BLD.busy=false; if(/permission/i.test(String((e&&e.code)||e||''))){ BLD.deny=true; toast('층 보정을 다른 기기와 함께 쓰려면 최고관리자 계정으로 관제를 한 번 열어 주세요'); } }); }
 /* ═══ ★[v110.53] 실차 기록 자동 확인 — 계산 부분 (관제 화면의 [자동 확인] 과 PC 도구 caro_check.js 가 이 코드를 똑같이 쓴다) ═══
    R : 기록 줄 목록 (CSV 의 머리 이름이 열쇠, t = 시각 ms) · truth : [{t,place,floor}] · C : 합격 기준 */
 var CC_DEF={ rqMedianMax:3.0, rqMaxMax:15.0, gapsMax:10, noRespMax:5, dialMax:5, staleShareMax:20, floorWithinSec:120, floorChangesMax:0, satsMin:10, haccMax:5.0 };
