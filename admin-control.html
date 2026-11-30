@@ -817,7 +817,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.77';
+var CARO_PAGE_VER='110.78';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -2689,14 +2689,19 @@ function covHas(e,a,b){ var C=e.cov||[], i; for(i=C.length-1;i>=0;i--){ if(C[i][
 /* ★[v110.77] 약한 선 · GPS 선을 '다른 주행의 확실한 선' 으로 합친다 (지도에 같은 길이 여러 줄로 그려지지 않게).
    parts 의 각 선에는 _si(몇 번째 주행 구간인가)가 붙어 있다. 같은 구간 안의 선끼리는 합치지 않는다(앞뒤로 이어진 선을 지우면 구멍이 난다). */
 function snapAbsorb(parts){
-  var CS=0.0005, PAD=0.0004, G={}, n=0, i;
+  /* ★[v110.78] 나란히 가는 선끼리만 합친다. v110.77 은 방향을 보지 않아, 다른 길을 '가로질러' 지나간 곳(11/30 고가 아래로 건너간 40m)까지
+     그 길의 선 30m 안이라는 이유로 지워서 경로가 잘려 보였다. 이제 GPS 로 지나간 방향과 확실한 선의 방향이 35도 안으로 나란할 때만 합친다. */
+  var CS=0.0005, PAD=0.0004, G={}, n=0, i, KY=111320;
   parts.forEach(function(p){ if(p.c!==1||p.gps||p.pend||p.est||!p.line) return; var L=p.line;
     for(var q=1;q<L.length;q++){ var a=L[q-1], b=L[q], x0=Math.floor((Math.min(a[0],b[0])-PAD)/CS), x1=Math.floor((Math.max(a[0],b[0])+PAD)/CS), y0=Math.floor((Math.min(a[1],b[1])-PAD)/CS), y1=Math.floor((Math.max(a[1],b[1])+PAD)/CS);
       if((x1-x0+1)*(y1-y0+1)>400) continue;
-      for(var x=x0;x<=x1;x++) for(var y=y0;y<=y1;y++){ var k=x+'_'+y; (G[k]||(G[k]=[])).push([a,b,p._si]); } n++; } });
+      var kx=KY*Math.cos(a[0]*0.0174532925), ux=(b[1]-a[1])*kx, uy=(b[0]-a[0])*KY, ul=Math.sqrt(ux*ux+uy*uy); if(!(ul>0.5)) continue;
+      var rec=[a,b,p._si,ux/ul,uy/ul];
+      for(var x=x0;x<=x1;x++) for(var y=y0;y<=y1;y++){ var k=x+'_'+y; (G[k]||(G[k]=[])).push(rec); } n++; } });
   if(!n) return parts;
-  var near=function(pt,si){ var S=G[Math.floor(pt[0]/CS)+'_'+Math.floor(pt[1]/CS)]; if(!S) return false; for(var z=0;z<S.length;z++){ if(S[z][2]!==si&&_segD(pt,S[z][0],S[z][1])<=SNAP_AB) return true; } return false; };
-  var seg=function(a,b,si){ var L=_m(a,b), k=Math.min(60,Math.floor(L/15)); for(var j=0;j<=k+1;j++){ var f=j/(k+1); if(!near([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],si)) return false; } return true; };   /* 두 점 사이를 15m 마다 본다 */
+  var near=function(pt,si,dx,dy){ var S=G[Math.floor(pt[0]/CS)+'_'+Math.floor(pt[1]/CS)]; if(!S) return false; for(var z=0;z<S.length;z++){ var r=S[z]; if(r[2]!==si&&Math.abs(dx*r[3]+dy*r[4])>=0.82&&_segD(pt,r[0],r[1])<=SNAP_AB) return true; } return false; };
+  var seg=function(a,b,si){ var kx=KY*Math.cos(a[0]*0.0174532925), dx=(b[1]-a[1])*kx, dy=(b[0]-a[0])*KY, L=Math.sqrt(dx*dx+dy*dy); if(!(L>1)) return false; dx/=L; dy/=L;   /* 두 점 사이를 15m 마다 본다 */
+    var k=Math.min(60,Math.floor(L/15)); for(var j=0;j<=k+1;j++){ var f=j/(k+1); if(!near([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],si,dx,dy)) return false; } return true; };
   var out=[];
   parts.forEach(function(p){
     if(p.pend||p.c===1||!p.line){ out.push(p); return; }
