@@ -817,7 +817,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.78';
+var CARO_PAGE_VER='110.79';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -2690,7 +2690,7 @@ function covHas(e,a,b){ var C=e.cov||[], i; for(i=C.length-1;i>=0;i--){ if(C[i][
    parts 의 각 선에는 _si(몇 번째 주행 구간인가)가 붙어 있다. 같은 구간 안의 선끼리는 합치지 않는다(앞뒤로 이어진 선을 지우면 구멍이 난다). */
 function snapAbsorb(parts){
   /* ★[v110.78] 나란히 가는 선끼리만 합친다. v110.77 은 방향을 보지 않아, 다른 길을 '가로질러' 지나간 곳(11/30 고가 아래로 건너간 40m)까지
-     그 길의 선 30m 안이라는 이유로 지워서 경로가 잘려 보였다. 이제 GPS 로 지나간 방향과 확실한 선의 방향이 35도 안으로 나란할 때만 합친다. */
+     그 길의 선 30m 안이라는 이유로 지워서 경로가 잘려 보였다. 이제 GPS 로 지나간 방향과 확실한 선의 방향이 25도 안으로 나란할 때만 합친다(v110.78 은 35도 — 비스듬히 건너간 칸이 또 지워졌다). */
   var CS=0.0005, PAD=0.0004, G={}, n=0, i, KY=111320;
   parts.forEach(function(p){ if(p.c!==1||p.gps||p.pend||p.est||!p.line) return; var L=p.line;
     for(var q=1;q<L.length;q++){ var a=L[q-1], b=L[q], x0=Math.floor((Math.min(a[0],b[0])-PAD)/CS), x1=Math.floor((Math.max(a[0],b[0])+PAD)/CS), y0=Math.floor((Math.min(a[1],b[1])-PAD)/CS), y1=Math.floor((Math.max(a[1],b[1])+PAD)/CS);
@@ -2699,17 +2699,28 @@ function snapAbsorb(parts){
       var rec=[a,b,p._si,ux/ul,uy/ul];
       for(var x=x0;x<=x1;x++) for(var y=y0;y<=y1;y++){ var k=x+'_'+y; (G[k]||(G[k]=[])).push(rec); } n++; } });
   if(!n) return parts;
-  var near=function(pt,si,dx,dy){ var S=G[Math.floor(pt[0]/CS)+'_'+Math.floor(pt[1]/CS)]; if(!S) return false; for(var z=0;z<S.length;z++){ var r=S[z]; if(r[2]!==si&&Math.abs(dx*r[3]+dy*r[4])>=0.82&&_segD(pt,r[0],r[1])<=SNAP_AB) return true; } return false; };
+  var near=function(pt,si,dx,dy){ var S=G[Math.floor(pt[0]/CS)+'_'+Math.floor(pt[1]/CS)]; if(!S) return false; for(var z=0;z<S.length;z++){ var r=S[z]; if(r[2]!==si&&Math.abs(dx*r[3]+dy*r[4])>=0.906&&_segD(pt,r[0],r[1])<=SNAP_AB) return true; } return false; };
+  /* ★[v110.79] 합쳐지는 자리 : 그 점에서 가장 가까운 확실한 선 위의 자리 — 남기는 선의 끝을 여기까지 이어 그린다(선이 허공에서 끝나지 않게) */
+  var foot=function(pt,si,dx,dy){ var S=G[Math.floor(pt[0]/CS)+'_'+Math.floor(pt[1]/CS)], bd=20, bf=null;   /* 20m 안일 때만 잇는다 */ if(!S) return null; for(var z=0;z<S.length;z++){ var r=S[z]; if(r[2]===si||Math.abs(dx*r[3]+dy*r[4])<0.906) continue; var a=r[0], b=r[1], kx=KY*Math.cos(pt[0]*0.0174532925), ax=(a[1]-pt[1])*kx, ay=(a[0]-pt[0])*KY, bx=(b[1]-pt[1])*kx, by=(b[0]-pt[0])*KY, ex=bx-ax, ey=by-ay, el=ex*ex+ey*ey, t=el>0?Math.max(0,Math.min(1,-(ax*ex+ay*ey)/el)):0, px=ax+ex*t, py=ay+ey*t, dd=Math.sqrt(px*px+py*py); if(dd<bd){ bd=dd; bf=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]; } } return bf; };
+  var dir=function(a,b){ var kx=KY*Math.cos(a[0]*0.0174532925), dx=(b[1]-a[1])*kx, dy=(b[0]-a[0])*KY, L=Math.sqrt(dx*dx+dy*dy); return L>1?[dx/L,dy/L]:null; };
   var seg=function(a,b,si){ var kx=KY*Math.cos(a[0]*0.0174532925), dx=(b[1]-a[1])*kx, dy=(b[0]-a[0])*KY, L=Math.sqrt(dx*dx+dy*dy); if(!(L>1)) return false; dx/=L; dy/=L;   /* 두 점 사이를 15m 마다 본다 */
     var k=Math.min(60,Math.floor(L/15)); for(var j=0;j<=k+1;j++){ var f=j/(k+1); if(!near([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],si,dx,dy)) return false; } return true; };
   var out=[];
   parts.forEach(function(p){
     if(p.pend||p.c===1||!p.line){ out.push(p); return; }
-    if(p.c===0){ var g=(p.g&&p.g.length>=2)?p.g:p.line, all=true; for(i=1;i<g.length&&all;i++) all=seg(g[i-1],g[i],p._si); if(!all) out.push(p); return; }
-    if(p.gps){ var L=p.line, run=[]; for(i=1;i<L.length;i++){ if(seg(L[i-1],L[i],p._si)){ if(run.length>=2) out.push({line:run,est:p.est,pend:false,gps:true,_si:p._si}); run=[]; } else { if(!run.length) run.push(L[i-1]); run.push(L[i]); } }
+    if(p.c===0){ var g=(p.g&&p.g.length>=2)?p.g:p.line, all=true; for(i=1;i<g.length&&all;i++) all=seg(g[i-1],g[i],p._si); if(all) p._ab=1; else { p._ab=0; out.push(p); } return; }
+    if(p.gps){ var L=p.line, run=[], was=false; for(i=1;i<L.length;i++){ var ab=seg(L[i-1],L[i],p._si), dv=dir(L[i-1],L[i]);
+        if(ab){ if(run.length>=2){ var f1=dv?foot(L[i-1],p._si,dv[0],dv[1]):null; if(f1) run.push(f1); out.push({line:run,est:p.est,pend:false,gps:true,_si:p._si}); } run=[]; was=true; }
+        else { if(!run.length){ if(was&&i>=2){ var dp=dir(L[i-2],L[i-1]), f0=dp?foot(L[i-1],p._si,dp[0],dp[1]):null; if(f0) run.push(f0); } run.push(L[i-1]); } run.push(L[i]); was=false; } }
       if(run.length>=2) out.push({line:run,est:p.est,pend:false,gps:true,_si:p._si}); return; }
     out.push(p);
   });
+  /* 앞뒤 칸이 모두 합쳐져 없어졌는데 혼자 남은 20m 안 되는 약한 선 토막(방향이 조금 달라 못 합친 것)은 지도에 점처럼 남는다 → 같이 지운다 */
+  var W=parts.filter(function(p){ return p.c===0&&!p.pend&&p.line; }), drop=[];
+  for(i=0;i<W.length;i++){ var w=W[i]; if(w._ab!==0||_lineLen(w.line)>=20) continue;
+    var pv=(i>0&&W[i-1]._si===w._si)?W[i-1]:null, nx=(i+1<W.length&&W[i+1]._si===w._si)?W[i+1]:null;
+    if((pv||nx)&&(!pv||pv._ab===1)&&(!nx||nx._ab===1)) drop.push(w); }
+  if(drop.length) out=out.filter(function(p){ return drop.indexOf(p)<0; });
   return out;
 }
 function snapFake(line,len,G,gLen,dv){ return len>gLen*1.4+30||snapDev(line,G)>(dv||SNAP_DEV); }   /* 이 길은 실제로 가지 않은 길인가 */
@@ -2773,6 +2784,7 @@ function snapFetch(pts,rad,old,seed){   /* seed : 이 묶음의 첫 점이 바�
                  확실한 선 = 두 끝이 모두 도로에서 7m 안   ·   약한 선 = 그보다 멀리서 붙인 것(옆 도로에 잘못 붙었을 수 있다)
                그릴 때(snapAbsorb) 약한 선과 GPS 선은, 그 GPS 자리에서 30m 안에 '다른 주행의 확실한 선' 이 나란히 있으면 그리지 않는다 — 같은 길을 지난 것으로 보고 확실한 선 하나로 합친다.
                11/30 주안역 앞 : 15:38 에 지하에서 나와 큰길(염창로)을 동쪽으로 갔는데 GPS 가 18~26m 남쪽으로 밀려 역 앞 길에 붙었다 → 12:53 에 같은 큰길을 지난 확실한 선이 있으므로 그 선으로 합쳐진다. */
+            if(hop>8&&_m(A.loc,B.loc)<3) continue;   /* ★[v110.79] 8m 넘게 움직인 두 점을 도로의 같은 자리에 붙인 칸 — 선은 안 그려지는데 '덮음' 으로 적혀 그 칸이 비었다(11/30 고가 아래 : 서쪽 길 끝에서 선이 잘렸다). 쓰지 않고 GPS 선으로 둔다 */
             var odf=Math.sqrt((oax-obx)*(oax-obx)+(oay-oby)*(oay-oby)), lk=(oda<=SNAP_IN&&odb<=SNAP_IN)?1:0;
             if((oda>SNAP_PT||odb>SNAP_PT)&&!(oda<=40&&odb<=40&&odf<=12)) continue;
             var G=[], gp=0, z, gok=true; for(z=A.i;z<=B.i;z++){ G.push([pts[z].lat,pts[z].lng]); if(z>A.i){ var hz=_hv(pts[z-1],pts[z]); gp+=hz; if(hz>150) gok=false; } }
@@ -2810,7 +2822,7 @@ function snapCommit(e,P,legs,upTo,startIdx,ended){   /* startIdx = 이미 확정
   var parts=e.parts, cur=null, curK=1, curG=null, endPt=null, lead=startIdx>=0, lastIdx=startIdx, i;
   if(legs.some(function(l){ return l.coarse&&l.b>upTo; })){ upTo=0; legs.forEach(function(l){ if(l.b>upTo) upTo=l.b; }); }
   if(lead){ if(parts.length&&!parts[parts.length-1].est){ var lp_=parts.pop(); cur=lp_.line; curK=(lp_.c===0?0:1); curG=lp_.g||null; endPt=cur[cur.length-1]; } else endPt=[P[startIdx].lat,P[startIdx].lng]; }
-  function close(){ if(cur&&cur.length>=2) parts.push(curK?{line:cur,est:false,c:1}:{line:cur,est:false,c:0,g:curG}); cur=null; curG=null; }   /* c : 1 확실한 선 · 0 약한 선(g = 그 칸을 GPS 로 지나간 점들) */
+  function close(){ if(cur&&cur.length>=2){ parts.push(curK?{line:cur,est:false,c:1}:{line:cur,est:false,c:0,g:curG}); if(lastIdx>=0) (e.jn||(e.jn={}))[P[lastIdx].t]=cur[cur.length-1]; } cur=null; curG=null; }   /* ★[v110.79] jn : 도로 선이 끝난(시작한) 점의 시각 → 도로 위 자리. GPS 선이 그 점에서 이어질 때 도로 선 끝에 붙여 그린다(틈이 안 생기게) */   /* c : 1 확실한 선 · 0 약한 선(g = 그 칸을 GPS 로 지나간 점들) */
   function app(line){ for(var q=0;q<line.length;q++){ var z=cur[cur.length-1]; if(!z||z[0]!==line[q][0]||z[1]!==line[q][1]) cur.push(line[q]); } }
   e.prov=[]; e.provT=0; var pv=null, pvIdx=-1;
   for(i=0;i<legs.length;i++){ var lg=legs[i], st=lg.line[0];
@@ -2824,7 +2836,7 @@ function snapCommit(e,P,legs,upTo,startIdx,ended){   /* startIdx = 이미 확정
         var a0_=P[Math.max(lastIdx,0)], b0_=P[lg.a];
         if(_m(endPt,st)>30&&!snapIsGap(a0_,b0_)&&lg.a-Math.max(lastIdx,0)<=1){ var Gg=[endPt], gq;   /* ★[v110.76] 사이에 GPS 점이 있으면(믿지 못해 버린 점) 도로를 따라 잇지 않는다 — 그곳은 GPS 선이 그대로 보인다. 점이 없는 틈만 잇는다 */ for(gq=Math.max(lastIdx,0)+1;gq<lg.a;gq++) Gg.push([P[gq].lat,P[gq].lng]); Gg.push(st);   /* ★[v110.73] 그 사이를 GPS 로 실제 지나간 선 — 도로를 따라 이은 길이 이 선에서 벗어나면(가지 않은 길) 잇지 않는다 */
           snapGap(e,endPt,st,b0_.t-a0_.t,2500,Gg,[a0_.t,b0_.t]); } }   /* 도로를 따라 잇는 데 성공하면 그 사이를 '덮음' 으로 적는다. 못 이으면 GPS 선이 그대로 보인다 */
-      cur=lg.line.slice(); curK=kk; curG=kk?null:(lg.g||null); covAdd(e,P[lg.a].t,P[lg.b].t); }
+      cur=lg.line.slice(); curK=kk; curG=kk?null:(lg.g||null); covAdd(e,P[lg.a].t,P[lg.b].t); (e.jn||(e.jn={}))[P[lg.a].t]=lg.line[0]; }
     endPt=cur[cur.length-1]; lastIdx=lg.b; }
   var commit=upTo;
   if(lastIdx<upTo){                                                      /* 확정 범위 끝에 맞추지 못한 점이 남았다 */
@@ -2861,7 +2873,7 @@ function snapBridge(ga,gb){
 function snapStoreLoad(){ if(SNAP.store) return SNAP.store; SNAP.store={}; try{ localStorage.removeItem('caro_snapc_v1'); localStorage.removeItem('caro_snapc_v2'); localStorage.removeItem('caro_snapc_v3'); localStorage.removeItem('caro_snapc_v4'); localStorage.removeItem('caro_snapc_v5'); localStorage.removeItem('caro_snapc_v6'); localStorage.removeItem('caro_snapc_v7'); }catch(e){}   /* ★[v110.73] v3 에는 가지 않은 길(블록을 돈 선)이 섞여 있다 → 버리고 새로 맞춘다 */   /* 예전 버전이 맞춰 둔 선은 버린다 · ★[v110.65] GPS 선이 섞인 v2 도 */ try{ var j=JSON.parse(localStorage.getItem('caro_snapc_v8')||'{}'); if(j&&typeof j==='object') SNAP.store=j; }catch(e){} return SNAP.store; }
 function snapStoreSave(k,e){
   if(SNAP.noStore) return; var st=snapStoreLoad(), r5=function(l){ return l.map(function(q){ return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]; }); };
-  st[k]={w:Date.now(),u:e.upto,eT:e.endT||0,lp:e.lastPt?{lat:e.lastPt.lat,lng:e.lastPt.lng,t:e.lastPt.t,v:e.lastPt.v}:null,p:e.parts.map(function(p){ var o={l:r5(p.line),e:p.est?1:0,c:(p.c===0?0:1)}; if(p.c===0&&p.g) o.g=r5(p.g); return o; }),b:e.br.map(function(p){ return r5(p.line); }),c:(e.cov||[])};
+  st[k]={w:Date.now(),u:e.upto,eT:e.endT||0,lp:e.lastPt?{lat:e.lastPt.lat,lng:e.lastPt.lng,t:e.lastPt.t,v:e.lastPt.v}:null,p:e.parts.map(function(p){ var o={l:r5(p.line),e:p.est?1:0,c:(p.c===0?0:1)}; if(p.c===0&&p.g) o.g=r5(p.g); return o; }),b:e.br.map(function(p){ return r5(p.line); }),c:(e.cov||[]),j:(e.jn||{})};
   for(var n=0;n<14;n++){ var ks=Object.keys(st).sort(function(a,b){ return (st[a].w||0)-(st[b].w||0); }), js='';
     while(ks.length>12){ delete st[ks.shift()]; }
     try{ js=JSON.stringify(st); if(js.length>2500000) throw new Error('big'); localStorage.setItem('caro_snapc_v8',js); return; }catch(x){ if(ks.length<=1){ try{ localStorage.removeItem('caro_snapc_v8'); }catch(y){} return; } delete st[ks[0]]; } }
@@ -2870,7 +2882,7 @@ function snapNew(k){
   var mk=function(){ return {key:k,parts:[],br:[],prov:[],provT:0,upto:0,lastPt:null,pending:false,fail:0,cov:[]}; }, e=mk(), c=SNAP.noStore?null:snapStoreLoad()[k];
   try{ if(c&&typeof c.u==='number'&&c.u>0&&Array.isArray(c.p)&&c.lp&&Array.isArray(c.c)){ e.upto=c.u; e.endT=c.eT||0; e.lastPt=c.lp;
       c.p.forEach(function(p){ if(p&&Array.isArray(p.l)&&p.l.length>=2) e.parts.push((p.c===0)?{line:p.l,est:!!p.e,c:0,g:(Array.isArray(p.g)?p.g:null)}:{line:p.l,est:!!p.e,c:1}); }); (c.b||[]).forEach(function(l){ if(Array.isArray(l)&&l.length>=2) e.br.push({line:l,est:false}); });
-      c.c.forEach(function(q){ if(Array.isArray(q)&&q[1]>q[0]) e.cov.push([q[0],q[1]]); }); } }catch(x){ e=mk(); }
+      c.c.forEach(function(q){ if(Array.isArray(q)&&q[1]>q[0]) e.cov.push([q[0],q[1]]); }); if(c.j&&typeof c.j==='object') e.jn=c.j; } }catch(x){ e=mk(); }
   return e;
 }
 /* 구간 하나를 그릴 선 목록 : [{line:[[위도,경도]…], est:추정(점선)인가, pend:아직 도로에 맞추지 않은 GPS 선인가}] */
@@ -2892,12 +2904,12 @@ function snapSeg(s){
      · 아직 맞추기 전(from 뒤) : 옅은 선 — 맞춰지면 도로 선으로 바뀐다   · 맞춤이 끝났는데 덮이지 않은 곳(도로 지도에 없는 길 · 가지 않은 길이라 버린 곳) : 보통 선
      위성이 없던 곳(300m 넘게 비었거나, 20초 넘게 비고 80m 넘게 떨어졌거나, 2분 넘게 빈 곳 — 터널·지하차도·주차장 안)은 직선으로 잇지 않고 끊는다 */
   /* ★[v110.76] 위성을 막 다시 잡은 직후(구간의 처음 · 1분 넘게 비었다가 이어진 뒤 90초)의 GPS 선은 점선으로 그린다 — 11/30 15:38 : 지하에서 나온 뒤 90초 동안 위치가 남쪽으로 28m → 7m 밀려 있었다(기기는 오차 2~5m 라고 밝혔다). '이 근처를 지났지만 정확한 자리는 아니다' 라는 표시 */
-  var pl=[], plPend=false, plEst=false, lp=null, frS=s[0].t, flush=function(){ if(pl.length>=2) out.push({line:pl,est:plEst&&!plPend,pend:plPend,gps:true}); pl=[]; };
+  var pl=[], plPend=false, plEst=false, plT=0, lp=null, frS=s[0].t, JN=e.jn||{}, flush=function(){ if(pl.length>=2){ var j1=JN[plT]; if(j1&&!plPend) pl.push(j1); out.push({line:pl,est:plEst&&!plPend,pend:plPend,gps:true}); } pl=[]; };
   s.forEach(function(p){
     if(lp&&p.t-lp.t>=60000) frS=p.t;
     if(lp){ var pend=p.t>from, fresh=(p.t-frS<=90000), dtp=p.t-lp.t, skip=snapIsGap(lp,p)||dtp>120000||(dtp>20000&&_hv(lp,p)>80)||(!pend&&((lp.t>=e.upto&&e.upto>0)||covHas(e,lp.t,p.t)));   /* upto~from 사이는 임시 도로 선(prov)이 덮고 있다 */
       if(skip) flush();
-      else { if(pl.length&&(plPend!==pend||plEst!==fresh)) flush(); if(!pl.length){ pl.push([lp.lat,lp.lng]); plPend=pend; plEst=fresh; } pl.push([p.lat,p.lng]); } }
+      else { if(pl.length&&(plPend!==pend||plEst!==fresh)) flush(); if(!pl.length){ var j0=JN[lp.t]; if(j0&&!pend) pl.push(j0); pl.push([lp.lat,lp.lng]); plPend=pend; plEst=fresh; } pl.push([p.lat,p.lng]); plT=p.t; } }
     lp=p; });
   flush();
   return out;
