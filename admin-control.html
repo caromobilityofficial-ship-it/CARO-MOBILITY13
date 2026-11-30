@@ -814,7 +814,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 <script>
 /* ★[v110.20] 화면 버전 자가 점검 — 태블릿 앱·브라우저가 옛 화면을 붙잡고 있으면(캐시) 켤 때·다시 볼 때 스스로 새로 받는다.
    로그인 전 화면에서도 동작한다(예전 자동 업데이트는 로그인 칸에 글자가 들어 있으면 '입력 중' 으로 보고 미뤘다). 같은 버전으로는 3번까지만 시도한다. */
-var CARO_PAGE_VER='110.70';
+var CARO_PAGE_VER='110.71';
 function caroSelfCheck(){
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){ return r.ok?r.text():''; }).then(function(t){
@@ -3206,14 +3206,15 @@ function bldParseS(s){ var m={}; String(s||'').split(';').forEach(function(x){ v
 function bldMerge(v,s,dev,bmr,bmn){
   if(!/^[A-Za-z0-9_-]{1,40}$/.test(String(dev))) return null; bmn=Number(bmn); if(!(bmn>0)||bmn!==Math.floor(bmn)) return null;
   var seen=bldParseS(s); if((seen[dev]||0)>=bmn) return null;                        /* 이미 넣은 보정 */
-  var p=String(bmr||'').split(','); if(p.length!==3) return null; var la=parseFloat(p[0]), lo=parseFloat(p[1]), fh=parseFloat(p[2]);
-  if(!(la>=33&&la<=39.5&&lo>=124&&lo<=132)||!isFinite(fh)||!(fh===0||(fh>=2.6&&fh<=6))) return null;
-  var L=String(v||'').split(';').filter(function(e){ var q=e.split(','); if(q.length!==3) return false; var a=parseFloat(q[0]), o=parseFloat(q[1]), f=parseFloat(q[2]);
-    if(!isFinite(a)||!isFinite(o)||!(f>=2.6&&f<=6)) return false; return distM(a,o,la,lo)>120; });   /* 같은 건물(입구 120m 안)의 옛 값은 뺀다 */
-  if(fh>0) L.unshift(la.toFixed(5)+','+lo.toFixed(5)+','+fh.toFixed(2));
-  while(L.length>70||L.join(';').length>1850) L.pop();
+  /* ★[v110.71] 펌웨어 v9.9-precise70 : 넷째 값 = 첫 층이 한 층 높이보다 더 깊은 만큼(m). 지하 n층 = 입구에서 −(넷째 값 + 한 층 높이 × n). 없으면 0 */
+  var p=String(bmr||'').split(','); if(p.length!==3&&p.length!==4) return null; var la=parseFloat(p[0]), lo=parseFloat(p[1]), fh=parseFloat(p[2]), of=p.length===4?parseFloat(p[3]):0;
+  if(!(la>=33&&la<=39.5&&lo>=124&&lo<=132)||!isFinite(fh)||!(fh===0||(fh>=2.4&&fh<=7))||!isFinite(of)||Math.abs(of)>30) return null;
+  var L=String(v||'').split(';').filter(function(e){ var q=e.split(','); if(q.length!==3&&q.length!==4) return false; var a=parseFloat(q[0]), o=parseFloat(q[1]), f=parseFloat(q[2]);
+    if(!isFinite(a)||!isFinite(o)||!(f>=2.4&&f<=7)||(q.length===4&&!(Math.abs(parseFloat(q[3]))<=30))) return false; return distM(a,o,la,lo)>120; });   /* 같은 건물(입구 120m 안)의 옛 값은 뺀다 */
+  if(fh>0) L.unshift(la.toFixed(5)+','+lo.toFixed(5)+','+fh.toFixed(2)+(Math.abs(of)>=0.05?(','+of.toFixed(2)):''));
+  while(L.length>60||L.join(';').length>1850) L.pop();
   seen[dev]=bmn; var S=Object.keys(seen).sort().map(function(k){ return k+':'+seen[k]; }).join(';');
-  return {v:L.join(';'),s:S,fh:fh,cnt:L.length}; }
+  return {v:L.join(';'),s:S,fh:fh,of:of,cnt:L.length}; }
 function bldStart(){ if(BLD.on) return; var db=window.FB_DB, FN=window.FB_FN; if(!db||!FN||!FN.onSnapshot||!FN.doc) return; BLD.on=true;
   try{ FN.onSnapshot(FN.doc(db,'settings','floor_bld'),function(sn){ var d=(sn&&sn.exists&&sn.exists())?(sn.data()||{}):{};
       BLD.v=typeof d.v==='string'?d.v:''; BLD.s=typeof d.s==='string'?d.s:''; BLD.n=Number(d.n)||0; BLD.ok=true;
@@ -3225,7 +3226,7 @@ function bldSeen(dev,d){ if(!d||typeof d.bmr!=='string'||typeof d.bmn!=='number'
   FN.setDoc(FN.doc(db,'settings','floor_bld'),doc).then(function(){ BLD.busy=false; BLD.v=r.v; BLD.s=r.s; BLD.n=doc.n;
       var sent=0; try{ Object.keys(DEV).slice(0,60).forEach(function(k){ if(k===dev) return; var x=DEV[k]||{}, fv=/precise(\d+)/.exec(String(x.fw||'')); if(!(fv&&+fv[1]>=68)||x.status!=='online'||typeof window.FB_CALL!=='function') return;
         sent++; window.FB_CALL('staffCommand',{deviceId:k,type:'setfloor',value:'sync'}).then(function(){},function(){}); }); }catch(e){}   /* 켜져 있는 다른 기기에는 '지금 받아라' */
-      toast(r.fh>0?('층 보정을 모든 기기와 함께 씁니다 — 이 건물 한 층 '+r.fh.toFixed(2)+'m · 기억한 건물 '+r.cnt+'곳'+(sent?(' · 기기 '+sent+'대에 바로 알림'):'')):'이 건물의 층 보정을 모든 기기에서 지웠습니다'); },
+      toast(r.fh>0?('층 보정을 모든 기기와 함께 씁니다 — 이 건물 지하 1층 '+(r.of+r.fh).toFixed(1)+'m · 그 아래 한 층 '+r.fh.toFixed(2)+'m · 기억한 건물 '+r.cnt+'곳'+(sent?(' · 기기 '+sent+'대에 바로 알림'):'')):'이 건물의 층 보정을 모든 기기에서 지웠습니다'); },
     function(e){ BLD.busy=false; if(/permission/i.test(String((e&&e.code)||e||''))){ BLD.deny=true; toast('층 보정을 다른 기기와 함께 쓰려면 최고관리자 계정으로 관제를 한 번 열어 주세요'); } }); }
 /* ═══ ★[v110.53] 실차 기록 자동 확인 — 계산 부분 (관제 화면의 [자동 확인] 과 PC 도구 caro_check.js 가 이 코드를 똑같이 쓴다) ═══
    R : 기록 줄 목록 (CSV 의 머리 이름이 열쇠, t = 시각 ms) · truth : [{t,place,floor}] · C : 합격 기준 */
