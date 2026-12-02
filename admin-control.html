@@ -605,19 +605,30 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 .lv.big>div:first-child{flex:0 1 auto;min-width:0;max-width:100%;}
 .lv .v.spd{white-space:normal;word-break:keep-all;overflow-wrap:normal;}
 .livebar .lv{overflow:hidden;min-width:0;}
-/* ★[v110.86] 연료 · 주행거리를 칸으로 — 칸이 9개(속도 칸은 2칸 폭)라 한 줄에 넣으면 칸이 좁아져 글자가 꺾인다 → 5칸 2줄.
-   1줄 : 속도·상태 | 층 | 주행 고도 | 위성     2줄 : 위치출처 | 배터리 | 시동 | 연료 | 주행거리 */
+/* ★[v110.87] 실시간 칸 5칸 × 2줄 — 속도 · 상태도 한 칸씩 나눠 모든 칸의 폭 · 글자 줄을 똑같이 맞춘다 (위아래 칸 선 · 글자 시작점이 일치)
+   1줄 : 속도 | 상태 | 층 | 고도 | 위성     2줄 : 위치출처 | 배터리 | 시동 | 연료 | 주행거리 */
 @media (min-width:641px){
-  .livebar,.maprow.haspk .livebar{grid-template-columns:repeat(5,minmax(0,1fr));}
-  .livebar .lv.big,.maprow.haspk .lv.big{grid-column:span 2;}
-  .livebar .lv{border-bottom:0;}
-  .livebar .lv:nth-child(-n+4){border-bottom:1px solid var(--border);}
-  .livebar .lv:nth-child(4),.livebar .lv:nth-child(9){border-right:none;}
+  .livebar,.maprow.haspk .livebar{grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--border);}
+  .livebar .lv,.livebar .lv.big>div{background:var(--panel);border:0 !important;padding:12px 10px;min-height:84px;height:auto;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;text-align:center;min-width:0;max-width:none;flex:none;}   /* ★[v110.88] 글자를 칸 가운데로 */
+  .livebar .lv.big,.maprow.haspk .lv.big{display:contents;}
+  .livebar .lv .k{min-height:16px;margin:0;}
+  .livebar .lv .v{margin-top:4px;height:28px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}   /* 값 줄 높이를 모든 칸 같게 → 아래 글자 줄도 같은 높이 */
+  .livebar .lv .v.spd{font-size:24px;height:28px;line-height:28px;margin-top:4px;}
+  .livebar .lv .v.fvrow{display:flex;}
+  .livebar .lv .s{margin-top:4px;}
 }
-.livebar .lv .v.low{color:var(--warn);}
-.lv .fgauge{display:block;height:4px;border-radius:2px;background:var(--border);overflow:hidden;margin:6px 0 3px;max-width:120px;}
-.lv .fgauge i{display:block;height:100%;width:0;background:var(--ok);transition:width .4s;}
-.lv .fgauge i.low{background:var(--warn);}
+.livebar .fvrow{display:flex;align-items:center;gap:10px;width:100%;}
+.livebar .fvrow .low{color:var(--warn);}
+.livebar .fgauge{display:block;flex:1 1 auto;max-width:90px;height:5px;border-radius:3px;background:var(--border);overflow:hidden;}
+.livebar .fgauge i{display:block;height:100%;width:0;background:var(--ok);transition:width .4s;}
+.livebar .fgauge i.low{background:var(--warn);}
+/* ★[v110.88] 모든 칸 글자 가운데 (이름 · 값 · 아래 글자 · 연료 막대) — 휴대폰 폭도 */
+.livebar .lv{text-align:center;align-items:center;}
+.livebar .lv .k{justify-content:center;width:100%;}
+.livebar .lv .v,.livebar .lv .s{width:100%;text-align:center;}
+.livebar .fvrow{justify-content:center;}
+.livebar .fgauge{max-width:70px;}
+@media (max-width:640px){ .livebar .lv.big{justify-content:center;} .livebar .lv.big>div{flex:1 1 0;text-align:center;} }
 @media (max-width:640px){
   .livebar,.maprow.haspk .livebar{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
   .livebar .lv.big{grid-column:1 / -1 !important;}
@@ -713,7 +724,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
       <div class="lv"><div class="k"><span data-ico="pin" data-s="14"></span>위치출처</div><div class="v" id="lv-src">—</div><div class="s" id="lv-srcs">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="batt" data-s="14"></span>배터리</div><div class="v" id="lv-bat">—</div><div class="s" id="lv-bats">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="key" data-s="14"></span>시동</div><div class="v" id="lv-acc">—</div><div class="s" id="lv-accs">&nbsp;</div></div>
-      <div class="lv"><div class="k"><span data-ico="fuel" data-s="14"></span>연료</div><div class="v" id="lv-fuel">—</div><span class="fgauge"><i id="lv-fuelg"></i></span><div class="s" id="lv-fuels">&nbsp;</div></div>   <!-- ★[v110.86] CAN 으로 읽은 연료량 -->
+      <div class="lv"><div class="k"><span data-ico="fuel" data-s="14"></span>연료</div><div class="v fvrow"><span id="lv-fuel">—</span><span class="fgauge"><i id="lv-fuelg"></i></span></div><div class="s" id="lv-fuels">&nbsp;</div></div>   <!-- ★[v110.86] CAN 으로 읽은 연료량 -->
       <div class="lv"><div class="k"><span data-ico="route" data-s="14"></span>주행거리</div><div class="v" id="lv-odo">—</div><div class="s" id="lv-odos">&nbsp;</div></div>   <!-- ★[v110.86] 계기판 누적 주행거리 -->
     </div>
   </div>
@@ -832,7 +843,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.86';
+var CARO_PAGE_VER='110.88';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1411,7 +1422,7 @@ function render(){
     /* ★[v110.86] 연료 · 주행거리 칸 */
     (function(){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40;
       var age=(typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'):'';
-      var e=$('lv-fuel'); if(e){ e.textContent=hF?(Math.round(v.fuel)+'%'):'—'; e.className='v'+(low?' low':''); }
+      var e=$('lv-fuel'); if(e){ e.textContent=hF?(Math.round(v.fuel)+'%'):'—'; e.className=low?'low':''; }
       e=$('lv-fuelg'); if(e){ e.style.width=hF?(Math.max(0,Math.min(100,v.fuel))+'%'):'0'; e.className=low?'low':''; }
       e=$('lv-fuels'); if(e) e.textContent=hF?(low?'40% 이하 · 연료 요금':(age||'\u00a0')):'CAN 미연결';
       e=$('lv-odo'); if(e) e.textContent=hO?(Math.round(v.odometer).toLocaleString()+' km'):'—';
