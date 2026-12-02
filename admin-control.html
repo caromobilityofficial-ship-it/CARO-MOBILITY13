@@ -410,7 +410,7 @@ button.kpi{cursor:pointer;} button.kpi:hover{border-color:var(--gold-dim);}
 .scrubmk i{position:absolute;inset:0;border-radius:50%;background:#fff;border:3px solid var(--gold);box-shadow:0 0 0 2px rgba(0,0,0,.35);}
 .scrubmk span{position:absolute;left:50%;bottom:19px;transform:translateX(-50%);background:#fff;color:#101114;font:700 11.5px var(--num);padding:2px 8px;border-radius:6px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);}
 /* ── 실시간 값 ── */
-.livebar{grid-template-columns:1.9fr repeat(7,minmax(0,1fr));}   /* ★[v110.83] '연료 · 주행' 칸을 더해 7칸 */
+.livebar{grid-template-columns:1.9fr repeat(6,minmax(0,1fr));}
 .lv{text-align:left;padding:11px 14px;}
 .lv .k{display:flex;align-items:center;gap:5px;letter-spacing:.3px;font-size:11px;}
 .lv.big{flex-direction:row;align-items:center;gap:20px;justify-content:flex-start;}
@@ -605,10 +605,17 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 .lv.big>div:first-child{flex:0 1 auto;min-width:0;max-width:100%;}
 .lv .v.spd{white-space:normal;word-break:keep-all;overflow-wrap:normal;}
 .livebar .lv{overflow:hidden;min-width:0;}
-/* ★[v110.83] 연료 · 주행 칸 : 4칸 · 2칸 배치에서는 한 줄을 다 쓴다(칸이 하나 남아 줄이 어긋나지 않게) */
-@media (max-width:1499px){ .livebar .lv.fuel{grid-column:1 / -1;} }
-@media (min-width:1500px){ .maprow.haspk .livebar .lv.fuel{grid-column:1 / -1;} }
-.livebar .lv.fuel .v.low{color:var(--warn);}   /* 40% 이하 = 반납 연료 요금 기준 → 주황 */
+/* ★[v110.84] 연료 · 주행거리 : 실시간 칸 아래 얇은 한 줄 (CAN 으로 읽은 차에만 보인다 — 다른 차 화면은 예전 그대로) */
+.fuelbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);flex-wrap:wrap;}
+.fuelbar .fk{display:inline-flex;align-items:center;gap:5px;letter-spacing:.3px;}
+.fuelbar .fv{font-family:'Saira','Noto Sans KR',system-ui,sans-serif;font-size:16px;font-weight:600;color:var(--txt);}
+.fuelbar .fv.low{color:var(--warn);}
+.fuelbar .fg{flex:0 0 150px;height:6px;border-radius:3px;background:var(--border);overflow:hidden;}
+.fuelbar .fg i{display:block;height:100%;width:0;background:var(--ok);border-radius:3px;transition:width .4s;}
+.fuelbar .fg i.low{background:var(--warn);}
+.fuelbar .fsep{width:1px;height:16px;background:var(--border);margin:0 6px;}
+.fuelbar .fs{margin-left:auto;font-size:11.5px;}
+@media (max-width:640px){ .fuelbar{gap:7px;padding:8px 12px;} .fuelbar .fg{flex-basis:56px;} .fuelbar .fsep{margin:0 2px;} .fuelbar .fs{margin-left:0;width:100%;} }
 @media (max-width:640px){
   .livebar,.maprow.haspk .livebar{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
   .livebar .lv.big{grid-column:1 / -1 !important;}
@@ -704,7 +711,11 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
       <div class="lv"><div class="k"><span data-ico="pin" data-s="14"></span>위치출처</div><div class="v" id="lv-src">—</div><div class="s" id="lv-srcs">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="batt" data-s="14"></span>배터리</div><div class="v" id="lv-bat">—</div><div class="s" id="lv-bats">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="key" data-s="14"></span>시동</div><div class="v" id="lv-acc">—</div><div class="s" id="lv-accs">&nbsp;</div></div>
-      <div class="lv fuel"><div class="k"><span data-ico="fuel" data-s="14"></span>연료 · 주행</div><div class="v" id="lv-fuel">—</div><div class="s" id="lv-fuels">&nbsp;</div></div>   <!-- ★[v110.83] 차량 CAN 으로 읽은 연료량 · 계기판 주행거리 -->
+    </div>
+    <div class="fuelbar" id="fuelbar" style="display:none">   <!-- ★[v110.84] 차량 CAN 으로 읽은 연료량 · 계기판 주행거리 -->
+      <span class="fk"><span data-ico="fuel" data-s="14"></span>연료</span><span class="fv" id="fb-pct">—</span><span class="fg"><i id="fb-gauge"></i></span>
+      <span class="fsep"></span><span class="fk">주행거리</span><span class="fv" id="fb-odo">—</span>
+      <span class="fs" id="fb-age"></span>
     </div>
   </div>
   <!-- ★[v110.13] 주차장 원기둥 : 선택한 차량이 주차장 안에서 움직인 위치(입구 기준 동·북·높이)를 원기둥 안에 그린다. ★[v110.42] 주차장 안에 있거나 그날 주차장 기록이 있을 때만 편다(지도 위 '주차장' 단추로 직접 펴고 접을 수 있다) -->
@@ -822,7 +833,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.84';
+var CARO_PAGE_VER='110.85';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1398,9 +1409,14 @@ function render(){
     else { src.textContent='—'; src.className='v'; }
     /* [v9] 배터리·시동 */
     var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':(v.vbat<11.6?'bad':(v.vbat>13.2?'ok':''))):''); }
-    /* ★[v110.83] 연료 · 주행 칸 */
-    var fu=$('lv-fuel'); if(fu){ var hasF=(typeof v.fuel==='number'); fu.textContent=hasF?(Math.round(v.fuel)+'%'):'—'; fu.className='v'+(hasF&&v.fuel<=40?' low':''); }
-    var fs=$('lv-fuels'); if(fs){ var ft=[]; if(typeof v.odometer==='number') ft.push(Math.round(v.odometer).toLocaleString()+' km'); if(typeof v.obdAge==='number') ft.push(v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전')); if(!ft.length&&typeof v.fuel!=='number') ft.push('CAN 미연결'); fs.textContent=ft.join(' · ')||'\u00a0'; }
+    /* ★[v110.84] 연료 · 주행거리 줄 */
+    var fb=$('fuelbar'); if(fb){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number');
+      fb.style.display=(hF||hO)?'':'none';
+      if(hF||hO){ var low=hF&&v.fuel<=40, fp=$('fb-pct'), fg=$('fb-gauge'), fo=$('fb-odo'), fa=$('fb-age');
+        if(fp){ fp.textContent=hF?(Math.round(v.fuel)+'%'):'—'; fp.className='fv'+(low?' low':''); }
+        if(fg){ fg.style.width=hF?(Math.max(0,Math.min(100,v.fuel))+'%'):'0'; fg.className=low?'low':''; }
+        if(fo) fo.textContent=hO?(Math.round(v.odometer).toLocaleString()+' km'):'—';
+        if(fa) fa.textContent=(typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'+(v.obdAge>=120?' · 시동 끈 뒤 마지막 값':'')+(low?' · 반납 연료 요금 기준(40%) 이하':'')):(low?'반납 연료 요금 기준(40%) 이하':''); } }
     var ac=$('lv-acc'); if(ac){ ac.textContent=(typeof v.vbat==='number')?(v.acc?'ON':'OFF'):'—'; ac.className='v '+(v.acc?'ok':''); }
     /* 층 보정 현재층 하이라이트 */
     var cur=(v.floor>=1)?String(v.floor):('B'+(1-v.floor));
@@ -1887,7 +1903,6 @@ function healthDraw(v){ var el=$('hstat'), sm=$('hsum'); if(!el) return;
   var sb=[]; if(typeof v.heading!=='number'||(v.hasDiag&&!v.imuOk)) sb.push('자이로'); if(typeof v.alt!=='number'||(v.hasDiag&&!v.envOk)) sb.push('기압계');
   I.push(['센서', sb.length?'r':'g', sb.length?(sb.join(' · ')+' 응답 없음'):'충격 · 기압 정상']);
   I.push(['전원', (typeof v.vbat!=='number'||v.vbat<5)?'':(v.vbat<11.6?'r':'g'), (typeof v.vbat==='number')?(v.vbat.toFixed(1)+' V'+(v.vbat<5?' · 측정 안 됨':(v.vbat<11.6?' · 방전 주의':''))):'—']);
-  if(typeof v.fuel==='number'||typeof v.odometer==='number') I.push(['연료 · 주행', (typeof v.fuel==='number'&&v.fuel<=40)?'y':'g', ((typeof v.fuel==='number')?(Math.round(v.fuel)+'%'):'—')+((typeof v.odometer==='number')?(' · '+Math.round(v.odometer).toLocaleString()+' km'):'')]);   /* ★[v110.83] */
   I.push(['펌웨어', v.repMin?'y':(v.fw?'g':''), (v.fw||'—')+(v.repMin?' · 보고 일부 거부':'')]);
   var bad=[]; if(v.hasDiag){ if(!v.wdt) bad.push('감시타이머 미등록'); if(!v.tlsVerify) bad.push('서버 인증서 미검증'); if(!v.nvs) bad.push('저장장치 이상'); if(v.immobSaveFail) bad.push('차단 상태 저장 실패'); }
   var up=(typeof v.uptime==='number'&&v.uptime>0&&v.uptime<600);
