@@ -6805,7 +6805,30 @@
       endButtons();
     }
 
+    /* ★[v110.82] 상담 AI 서버 먼저 — 회사 규정을 학습한 서버(askBot v108.4)가 먼저 답하고, 서버가 모르거나 응답이 없으면 아래 앱 안 FAQ 검색(handleLocal)으로 */
+    function escT(x){ if(window.caroEsc) return caroEsc(String(x)); return String(x).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
     function handle(t){
+      var da=dataAnswer(t);
+      if(da){ addBot(da); log(true,t,'데이터 답변'); CTX.t=t; endButtons(); return; }
+      if(typeof window.caroAskBotFull!=='function'){ handleLocal(t,false); return; }
+      var wait=document.createElement('div'); wait.className='cbot-msg cbot-bot'; wait.textContent='확인하고 있어요…'; body.appendChild(wait); body.scrollTop=body.scrollHeight;
+      var done=false;
+      function fin(){ if(wait.parentNode) wait.parentNode.removeChild(wait); }
+      var timer=setTimeout(function(){ if(done) return; done=true; fin(); handleLocal(t,true); }, 8000);
+      Promise.resolve().then(function(){ return window.caroAskBotFull(t); }).then(function(r){
+        if(done) return; done=true; clearTimeout(timer); fin(); r=r||{};
+        if(r.answer){ CTX.t=t; addBot(escT(r.answer).replace(/\n/g,'<br>')); log(null,t,'AI 답변('+(r.mode||'')+' · '+(r.intent||'')+')'); endButtons(); return; }
+        if(r.suggestions && r.suggestions.length){
+          addBot('혹시 이 중에 찾으시는 게 있을까요?'); log(null,t,'후보 제시(서버)');
+          var btns=r.suggestions.map(function(x){ return { label:x.title, onClick:function(){ addMe(x.title); CTX.t=t; addBot(escT(x.a).replace(/\n/g,'<br>')); log(null,x.title,String(x.a)); endButtons(); } }; });
+          btns.push({label:'🙋 다 아니에요 (상담사 연결)', go:true, onClick:function(){ toAgent(t); }});
+          quick(btns); return;
+        }
+        handleLocal(t,true);
+      }).catch(function(){ if(done) return; done=true; clearTimeout(timer); fin(); handleLocal(t,true); });
+    }
+
+    function handleLocal(t, triedServer){
       /* v5: 실시간 데이터 답변 우선 */
       var da=dataAnswer(t);
       if(da){ addBot(da); log(true,t,'데이터 답변'); CTX.t=t; endButtons(); return; }
@@ -6841,7 +6864,7 @@
       /* v5: AI(LLM) 키가 있으면 AI가 직접 답변 */
       /* ★ FIX(H9): AI 키를 브라우저에 두고 직접 호출하던 경로 제거. 서버(Cloud Function) 경유 caroAskBot 이 있을 때만 AI 답변 */
       try{ localStorage.removeItem('caro_ai_key'); }catch(e){}
-      if(typeof window.caroAskBot==='function'){ askLLMServer(t); return; }
+      if(!triedServer && typeof window.caroAskBot==='function'){ askLLMServer(t); return; }   /* ★[v110.82] 서버에 이미 물어봤으면 다시 묻지 않음 */
 
       /* 정말 모름 → 솔직히 말하고 바로 사람에게 (입력 내용 그대로 전달) */
       addBot('죄송해요, 제가 정확히 이해하지 못했어요. 😥<br>'

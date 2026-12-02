@@ -122,6 +122,32 @@
     <link id="caro-pretendard" rel="stylesheet" media="print" onload="this.media='all';window.__caroFontCss=1" onerror="window.__caroFontCss=2" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
     <style id="caro-pretendard-var">:root{--font:'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;}</style>
     <script>setTimeout(function(){ document.documentElement.classList.add('caro-ready'); }, 15000);   /* 안전장치: 스크립트가 멈춰도 15초 뒤엔 화면 표시 */</script>
+    <!-- ★[v110.81] 결제를 마치고 돌아왔을 때 : 시작 로딩 화면(스플래시)을 띄우지 않고 '결제 내역' 화면을 바로 보여 준다.
+         토스 결제는 결제창으로 갔다가 이 페이지로 돌아오므로(주소에 ?payment=success) 앱이 처음부터 다시 켜진다 → 예전에는 그때마다 로딩 화면이 보였다. -->
+    <style id="caro-payret-css">
+      html.caro-payret #splash-screen{ display:none !important; }
+      html.caro-payret:not(.caro-ready) body > #caro-payret{ visibility:visible !important; }
+      #caro-payret{ position:fixed; left:0; top:0; right:0; bottom:0; z-index:2147483600; background:linear-gradient(180deg,#f5f7fa,#e9edf2); display:flex; flex-direction:column; align-items:center; justify-content:center;
+        padding:calc(24px + env(safe-area-inset-top,0px)) 22px calc(24px + env(safe-area-inset-bottom,0px)); font-family:var(--font,'Pretendard Variable','Pretendard',-apple-system,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif); color:#1a1c20; box-sizing:border-box; }
+      #caro-payret *{ box-sizing:border-box; }
+      #caro-payret .pr-ic{ width:64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:#fff; box-shadow:0 10px 26px -14px rgba(48,56,68,.34); margin-bottom:18px; }
+      #caro-payret .pr-ic .ring{ width:26px; height:26px; border-radius:50%; border:2.5px solid #d5dae1; border-top-color:#5a6470; animation:prSpin .8s linear infinite; }
+      #caro-payret .pr-ic svg{ width:30px; height:30px; }
+      #caro-payret.ok .pr-ic{ background:#1d7a3a; } #caro-payret.ng .pr-ic{ background:#c0473c; }
+      #caro-payret .pr-title{ font-size:1.22rem; font-weight:700; letter-spacing:-.01em; text-align:center; }
+      #caro-payret .pr-sub{ margin-top:6px; font-size:.86rem; color:#6b7280; text-align:center; line-height:1.5; min-height:1.3em; white-space:pre-line; }
+      #caro-payret .pr-card{ width:100%; max-width:420px; margin-top:22px; background:#fff; border-radius:18px; padding:6px 18px; box-shadow:0 12px 30px -18px rgba(48,56,68,.3); }
+      #caro-payret .pr-row{ display:flex; justify-content:space-between; align-items:baseline; gap:14px; padding:13px 0; border-bottom:1px solid #eef0f3; font-size:.9rem; }
+      #caro-payret .pr-row:last-child{ border-bottom:0; }
+      #caro-payret .pr-row span{ color:#6b7280; flex:0 0 auto; } #caro-payret .pr-row b{ font-weight:600; text-align:right; word-break:keep-all; overflow-wrap:anywhere; }
+      #caro-payret .pr-row.amt b{ font-size:1.12rem; font-weight:700; }
+      #caro-payret .pr-btns{ width:100%; max-width:420px; margin-top:20px; display:flex; gap:10px; }
+      #caro-payret .pr-btns button{ flex:1; padding:15px 10px; border-radius:14px; border:1px solid #d5dae1; background:#fff; font-family:inherit; font-size:.95rem; font-weight:700; color:#3a4150; cursor:pointer; }
+      #caro-payret .pr-btns button.pri{ background:#1a1c20; border-color:#1a1c20; color:#fff; }
+      #caro-payret .pr-btns button[hidden]{ display:none; }
+      @keyframes prSpin{ to{ transform:rotate(360deg); } }
+    </style>
+    <script>try{ if(/[?&]payment=(success|ext_success|ret_success)(&|$)/.test(location.search)) document.documentElement.classList.add('caro-payret'); }catch(e){}</script>
     <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700&family=Oswald:wght@400;500;600&display=swap" rel="stylesheet"/>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -173,6 +199,51 @@
     <script src="https://js.tosspayments.com/v1/payment"></script>
 </head>
 <body>
+<script>
+/* ★[v110.81] 결제 내역 화면 — 결제를 마치고 돌아온 순간 바로 띄운다(다른 스크립트를 기다리지 않는다).
+   내용은 결제창으로 가기 전에 caro-secure.js 가 이 폰에 적어 둔 것(차량 · 시간 · 금액)과 주소의 주문번호 · 금액이다.
+   서버가 결제를 승인하면 caro-secure.js 가 caroPayRet.done() 을 불러 '결제가 완료되었습니다' 로 바꾼다. 승인에 실패하면 fail() 로 사유를 적는다. */
+(function(){
+  if(!document.documentElement.classList.contains('caro-payret')) return;
+  var q, c=null, kind='reservation', oid='', amt=0;
+  try{ q=new URLSearchParams(location.search); oid=q.get('orderId')||''; amt=Number(q.get('amount')||0); kind=({success:'reservation',ext_success:'extend',ret_success:'settlement'})[q.get('payment')]||'reservation'; }catch(e){}
+  try{ c=JSON.parse(localStorage.getItem('caro_pay_ctx')||'null'); }catch(e){}
+  if(!c||String(c.orderId)!==String(oid)||!(Date.now()-(c.at||0)<3600000)) c={orderId:oid,amount:amt,kind:kind};   /* 적어 둔 것이 이 결제가 아니면 주소에 있는 것만 보여 준다 */
+  if(!oid){ document.documentElement.classList.remove('caro-payret'); return; }
+  var esc=function(x){ return String(x==null?'':x).replace(/[&<>"]/g,function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); };
+  var p2=function(n){ return n<10?'0'+n:''+n; }, DOW=['일','월','화','수','목','금','토'];
+  var dt=function(ms){ var d=new Date(ms); return isNaN(d)?'':((d.getMonth()+1)+'.'+p2(d.getDate())+' ('+DOW[d.getDay()]+') '+p2(d.getHours())+':'+p2(d.getMinutes())); };
+  var won=function(n){ return (Number(n)||0).toLocaleString('ko-KR')+'원'; };
+  var rows=[], row=function(k,v,cls){ if(v) rows.push('<div class="pr-row'+(cls?' '+cls:'')+'"><span>'+k+'</span><b>'+esc(v)+'</b></div>'); };
+  var T={reservation:['결제가 완료되었습니다','예약이 확정되었습니다'],extend:['연장 결제가 완료되었습니다','이용 시간이 연장되었습니다'],settlement:['정산 결제가 완료되었습니다','반납이 처리되었습니다. 이용해 주셔서 감사합니다']}[c.kind||kind]||['결제가 완료되었습니다',''];
+  row('차량', c.car||'');
+  if(c.start&&c.end){ var h=Math.round((c.end-c.start)/360000)/10; row('대여', dt(c.start)); row('반납', dt(c.end)+(h>0?' · '+h+'시간':'')); }
+  if(c.mins) row('연장', c.mins+'분');
+  if(!c.car&&c.name) row('내용', c.name);
+  row('결제 금액', won(amt||c.amount), 'amt');
+  rows.push('<div class="pr-row" id="pr-no"><span>주문번호</span><b>'+esc(oid)+'</b></div>');
+  var el=document.createElement('div'); el.id='caro-payret';
+  el.innerHTML='<div class="pr-ic" id="pr-ic"><div class="ring"></div></div><div class="pr-title" id="pr-title">결제 내역</div><div class="pr-sub" id="pr-sub">결제 승인을 확인하고 있습니다</div>'
+    +'<div class="pr-card">'+rows.join('')+'</div><div class="pr-btns"><button id="pr-b2">닫기</button><button class="pri" id="pr-b1" hidden>예약 내역 보기</button></div>';
+  document.body.appendChild(el);
+  var open=true, K=c.kind||kind, $=function(id){ return document.getElementById(id); };
+  var close=function(go){ if(!open) return; open=false; try{ el.remove(); }catch(e){} if(go){ try{ if(window.goTo) window.goTo(go); }catch(e){} } };
+  $('pr-b2').onclick=function(){ close(null); };
+  $('pr-b1').onclick=function(){ close('my-reservation-screen'); };
+  window.caroPayRet={
+    open:function(){ return open; },
+    done:function(r){ if(!open) return; el.className='ok';
+      $('pr-ic').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      $('pr-title').textContent=T[0]; $('pr-sub').textContent=(K==='extend'&&r&&r.mins)?('이용 시간이 '+r.mins+'분 연장되었습니다'):T[1];
+      if(r&&r.bookNo&&K!=='settlement'){ var n=$('pr-no'); if(n) n.innerHTML='<span>예약번호</span><b>'+esc(r.bookNo)+'</b>'; }
+      $('pr-b2').textContent='확인'; if(K==='reservation'){ $('pr-b1').hidden=false; } },
+    fail:function(msg){ if(!open) return; el.className='ng';
+      $('pr-ic').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+      $('pr-title').textContent='결제가 완료되지 않았습니다'; $('pr-sub').textContent=String(msg||''); $('pr-b2').textContent='확인'; $('pr-b1').hidden=true; },
+    close:function(){ close(null); }
+  };
+})();
+</script>
 
 <!-- ══ SPLASH ══ -->
 <div id="splash-screen" class="screen active">
@@ -1734,12 +1805,12 @@
 <script type="module" src="caro-auth.js?v=2"></script>
 <script src="script-photo-upload.js?v=6"></script>
 <script src="customer-notices.js?v=10"></script>
-<script src="customer-redesign.js?v=192"></script>
+<script src="customer-redesign.js?v=193"></script>
 <script src="caro-sync-fix.js?v=15"></script>
 <script src="caro-icons.js?v=1"></script>
 <script src="caro-ux.js?v=1"></script>
 <script src="caro-launch.js?v=1"></script>
-<script src="caro-secure.js?v=5"></script>
+<script src="caro-secure.js?v=7"></script>
 <script src="caro-secure-auth.js?v=1"></script>   <!-- ★[v109] 중요 작업 재인증 · 30일 미사용 자동 로그아웃 -->
 <script src="caro-travel.js?v=3"></script>   <!-- ★[v110] 인천 드라이브 코스 (홈 카드 · 코스 · 여행지 상세) -->
 <script src="caro-live.js?v=2"></script>

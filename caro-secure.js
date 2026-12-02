@@ -52,8 +52,18 @@
   }
   function tossKey(){ return CFG.TOSS_CLIENT_KEY || ''; }   /* ★[v106] 키는 caro-config.js 한 곳에만 (예전 예비 테스트키 제거) */
   function baseUrl(){ return location.href.split('?')[0].split('#')[0]; }
-  function requestToss(orderId, amount, orderName, kind){
+  /* ★[v110.81] 결제 완료 화면 — 결제창으로 넘어가기 직전에 '무엇을 결제하는지'(차량 · 시간 · 금액)를 이 폰에 적어 둔다.
+     결제를 마치고 앱으로 돌아오면 index.html 이 시작 로딩 화면 대신 이 내용으로 '결제 내역' 화면을 바로 띄운다(window.caroPayRet). 카드 정보는 적지 않는다 */
+  function savePayCtx(orderId, amount, orderName, kind, extra){
+    try{
+      var c = { orderId: String(orderId), amount: Number(amount) || 0, name: String(orderName || ''), kind: kind || 'reservation', at: Date.now() }, k;
+      if(extra) for(k in extra) if(extra[k] != null) c[k] = extra[k];
+      localStorage.setItem('caro_pay_ctx', JSON.stringify(c));
+    }catch(e){}
+  }
+  function requestToss(orderId, amount, orderName, kind, extra){
     if(typeof TossPayments !== 'function'){ toast('토스페이먼츠를 불러오지 못했습니다. 네트워크를 확인해 주세요.'); return Promise.resolve(false); }
+    savePayCtx(orderId, amount, orderName, kind, extra);
     var ok = { reservation:'success', extend:'ext_success', settlement:'ret_success' }[kind] || 'success';
     var ng = { reservation:'fail', extend:'ext_fail', settlement:'ret_fail' }[kind] || 'fail';
     try{
@@ -158,23 +168,27 @@
   function processPending(){
     if(!pending) return;
     var p = pending; pending = null;
-    if(/fail$/.test(p.kind)){ toast(p.message ? ('결제가 완료되지 않았습니다: ' + p.message) : '결제가 취소되었습니다.'); return; }
-    if(!p.orderId){ toast('결제 정보를 확인할 수 없습니다.'); return; }
-    toast('결제를 확인하고 있습니다…');
+    var PR = function(){ var w = window.caroPayRet; return (w && w.open && w.open()) ? w : null; };   /* ★[v110.81] 결제 내역 화면이 떠 있으면 안내 글자(토스트) 대신 그 화면에 결과를 적는다 */
+    if(/fail$/.test(p.kind)){ try{ localStorage.removeItem('caro_pay_ctx'); }catch(e){} toast(p.message ? ('결제가 완료되지 않았습니다: ' + p.message) : '결제가 취소되었습니다.'); return; }
+    if(!p.orderId){ if(PR()) PR().fail('결제 정보를 확인할 수 없습니다.'); else toast('결제 정보를 확인할 수 없습니다.'); return; }
+    if(!PR()) toast('결제를 확인하고 있습니다…');
     afterAppReady().then(function(){
       return call('confirmPayment', { paymentKey: p.paymentKey, orderId: p.orderId, amount: p.amount });
     }).then(function(r){
       var t = (r && r.type) || 'reservation';
+      try{ localStorage.removeItem('caro_pay_ctx'); }catch(e){}
+      if(PR()){ PR().done(r || {}); return; }                       /* 결제 내역 화면에 '결제 완료' 로 바꿔 적는다 — 고객이 [예약 내역 보기] · [확인] 을 누르면 닫힌다 */
       if(t === 'reservation'){ toast('✅ 결제가 완료되어 예약이 확정되었습니다.'); try{ if(window.goTo) setTimeout(function(){ goTo('my-reservation-screen'); }, 600); }catch(e){} }
       else if(t === 'extend'){ toast('✅ 결제 완료 — 이용 시간이 ' + (r.mins || '') + '분 연장되었습니다.'); }
       else if(t === 'settlement'){ toast('✅ 정산 결제 완료 — 반납이 처리되었습니다. 이용해 주셔서 감사합니다 🚗'); }
       else toast('✅ 결제가 완료되었습니다.');
     }).catch(function(e){
       console.error('[caro-secure] confirmPayment', e);
-      var c = (e && e.code) || '';
-      if(/already-exists/.test(c)) toast('⚠️ 결제 직전에 다른 고객이 같은 시간을 예약해 자동 환불 처리되었습니다. 다른 시간을 선택해 주세요.');
-      else if(/timeout/.test(e && e.message || '')) toast('로그인 확인이 늦어져 결제 확인을 완료하지 못했습니다. 앱을 다시 열면 자동으로 확인합니다.');
-      else toast('결제 확인 실패: ' + errMsg(e, '잠시 후 다시 시도해 주세요.'));
+      var c = (e && e.code) || '', em;
+      if(/already-exists/.test(c)) em = '결제 직전에 다른 고객이 같은 시간을 예약해 자동 환불 처리되었습니다. 다른 시간을 선택해 주세요.';
+      else if(/timeout/.test(e && e.message || '')) em = '로그인 확인이 늦어져 결제 확인을 완료하지 못했습니다. 앱을 다시 열면 자동으로 확인합니다.';
+      else em = '결제 확인 실패: ' + errMsg(e, '잠시 후 다시 시도해 주세요.');
+      if(PR()) PR().fail(em); else toast((/already-exists/.test(c) ? '⚠️ ' : '') + em);
     });
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ setTimeout(processPending, 300); });
@@ -189,7 +203,7 @@
     var s = pd.start instanceof Date ? pd.start : (pd.start ? new Date(pd.start) : null);
     var e = pd.end instanceof Date ? pd.end : (pd.end ? new Date(pd.end) : null);
     if(!car || !s || !e || isNaN(s) || isNaN(e)){ busy = false; toast('예약 정보가 올바르지 않습니다. 다시 시도해 주세요.'); return; }
-    toast('주문을 생성하고 있습니다…');
+    /* ★[v110.81] '주문을 생성하고 있습니다…' 안내 글자를 없앴다 — 누르면 바로 결제창으로 넘어간다 */
     call('createOrder', {
       type: 'reservation',
       carId: String(car.id), col: car.isBlackLabel ? 'bl_cars' : 'cars',
@@ -204,7 +218,7 @@
         return call('confirmPayment', { orderId: r.orderId, amount: 0 }).then(function(){ toast('✅ 예약이 확정되었습니다.'); try{ goTo('my-reservation-screen'); }catch(x){} });
       }
       var name = (window.getCarName ? getCarName(car) : (car.name || '차량')) + ' 대여';
-      return requestToss(r.orderId, r.amount, name, 'reservation');
+      return requestToss(r.orderId, r.amount, name, 'reservation', { car: (window.getCarName ? getCarName(car) : (car.name || '차량')), start: s.getTime(), end: e.getTime(), ins: (ins && ins.name) || '' });
     }).catch(function(e){ console.error('[caro-secure] createOrder', e); toast('예약을 진행할 수 없습니다: ' + errMsg(e, '잠시 후 다시 시도해 주세요.')); })
       .then(function(){ busy = false; });
   }
@@ -222,7 +236,7 @@
     call('createOrder', { type: 'extend', bookNo: r.bookNo, mins: mins }).then(function(o){
       if(o.amount <= 0) return call('confirmPayment', { orderId: o.orderId, amount: 0 }).then(function(){ toast('✅ ' + mins + '분 연장되었습니다.'); });
       var name = ((r.car && (window.getCarName ? getCarName(r.car) : r.car.name)) || '차량') + ' ' + mins + '분 연장';
-      return requestToss(o.orderId, o.amount, name, 'extend');
+      return requestToss(o.orderId, o.amount, name, 'extend', { car: ((r.car && (window.getCarName ? getCarName(r.car) : r.car.name)) || '차량'), mins: mins, bookNo: r.bookNo });
     }).catch(function(e){ toast('연장할 수 없습니다: ' + errMsg(e, '잠시 후 다시 시도해 주세요.')); })
       .then(function(){ busy = false; try{ if(window.closeExtendSheet) closeExtendSheet(); }catch(x){} });
   }
@@ -340,8 +354,12 @@
   window.caroAskBot = function(question){
     return call('askBot', { question: String(question || '').slice(0, 1000) }).then(function(r){ return (r && r.answer) || ''; });
   };
+  /* ★[v110.82] 상담 AI 전체 응답 — { answer, mode, intent, conf, title, suggestions:[{id,title,a}], escalate } */
+  window.caroAskBotFull = function(question){
+    return call('askBot', { question: String(question || '').slice(0, 1000) }).then(function(r){ return r || {}; });
+  };
 
   /* ─────────────── ⑨ 정산/기타 주문 생성 헬퍼 (customer-redesign 의 정산 결제가 사용) ─────────────── */
   window.caroCreateOrder = function(data){ return call('createOrder', data); };
-  window.caroRequestToss = requestToss;
+  window.caroRequestToss = requestToss;   /* (orderId, amount, orderName, kind[, extra]) */
 })();
