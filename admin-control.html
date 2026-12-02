@@ -410,7 +410,7 @@ button.kpi{cursor:pointer;} button.kpi:hover{border-color:var(--gold-dim);}
 .scrubmk i{position:absolute;inset:0;border-radius:50%;background:#fff;border:3px solid var(--gold);box-shadow:0 0 0 2px rgba(0,0,0,.35);}
 .scrubmk span{position:absolute;left:50%;bottom:19px;transform:translateX(-50%);background:#fff;color:#101114;font:700 11.5px var(--num);padding:2px 8px;border-radius:6px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);}
 /* ── 실시간 값 ── */
-.livebar{grid-template-columns:1.9fr repeat(6,minmax(0,1fr));}
+.livebar{grid-template-columns:1.9fr repeat(7,minmax(0,1fr));}   /* ★[v110.83] '연료 · 주행' 칸을 더해 7칸 */
 .lv{text-align:left;padding:11px 14px;}
 .lv .k{display:flex;align-items:center;gap:5px;letter-spacing:.3px;font-size:11px;}
 .lv.big{flex-direction:row;align-items:center;gap:20px;justify-content:flex-start;}
@@ -605,6 +605,10 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 .lv.big>div:first-child{flex:0 1 auto;min-width:0;max-width:100%;}
 .lv .v.spd{white-space:normal;word-break:keep-all;overflow-wrap:normal;}
 .livebar .lv{overflow:hidden;min-width:0;}
+/* ★[v110.83] 연료 · 주행 칸 : 4칸 · 2칸 배치에서는 한 줄을 다 쓴다(칸이 하나 남아 줄이 어긋나지 않게) */
+@media (max-width:1499px){ .livebar .lv.fuel{grid-column:1 / -1;} }
+@media (min-width:1500px){ .maprow.haspk .livebar .lv.fuel{grid-column:1 / -1;} }
+.livebar .lv.fuel .v.low{color:var(--warn);}   /* 40% 이하 = 반납 연료 요금 기준 → 주황 */
 @media (max-width:640px){
   .livebar,.maprow.haspk .livebar{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
   .livebar .lv.big{grid-column:1 / -1 !important;}
@@ -700,6 +704,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
       <div class="lv"><div class="k"><span data-ico="pin" data-s="14"></span>위치출처</div><div class="v" id="lv-src">—</div><div class="s" id="lv-srcs">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="batt" data-s="14"></span>배터리</div><div class="v" id="lv-bat">—</div><div class="s" id="lv-bats">&nbsp;</div></div>
       <div class="lv"><div class="k"><span data-ico="key" data-s="14"></span>시동</div><div class="v" id="lv-acc">—</div><div class="s" id="lv-accs">&nbsp;</div></div>
+      <div class="lv fuel"><div class="k"><span data-ico="fuel" data-s="14"></span>연료 · 주행</div><div class="v" id="lv-fuel">—</div><div class="s" id="lv-fuels">&nbsp;</div></div>   <!-- ★[v110.83] 차량 CAN 으로 읽은 연료량 · 계기판 주행거리 -->
     </div>
   </div>
   <!-- ★[v110.13] 주차장 원기둥 : 선택한 차량이 주차장 안에서 움직인 위치(입구 기준 동·북·높이)를 원기둥 안에 그린다. ★[v110.42] 주차장 안에 있거나 그날 주차장 기록이 있을 때만 편다(지도 위 '주차장' 단추로 직접 펴고 접을 수 있다) -->
@@ -817,7 +822,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.83';
+var CARO_PAGE_VER='110.84';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1371,7 +1376,7 @@ function render(){
     var sub=function(id,t){ var e=$(id); if(e) e.textContent=t||'\u00a0'; };
     sub('lv-moves', ms_?(ms_[2]+(mstDur(v)?(' · '+mstDur(v)):'')):(v.lastSeen?(ago(v.lastSeen)+' 수신'):'')); if(!(GL.timer&&GL.pos&&GL.dev===devOf()&&GL.lagS>=10)) sub('lv-spds', (typeof v.heading==='number')?('방위 '+Math.round(v.heading)+'°'):'');   /* ★[v110.41] 마커 재생 중 '통신 지연' 을 적고 있으면 덮어쓰지 않는다 */
     sub('lv-sats', v.gsrc==='wifi'?('와이파이 ±'+Math.round(v.wfAcc||30)+' m'):v.gaHeld?('실내 — 선 자리 고정'+((typeof v.posAcc==='number'&&v.posAcc>0)?(' ±'+accTxt(v.posAcc)+' m'):'')):v.gWeak?'신호 약함(실내)':((typeof v.posAcc==='number'&&v.posAcc>0)?('위치 ±'+accTxt(v.posAcc)+' m'):'')); sub('lv-srcs', v.gpsLive?'실시간':((typeof v.lat==='number')?'마지막 위치':''));
-    sub('lv-bats', ((typeof v.vbat==='number')?(v.vbat<5?'측정 안 됨':(v.vbat<11.6?'방전 주의':(v.vbat>13.2?'충전 중':'정상'))):'')+((typeof v.fuel==='number')?(' · 연료 '+Math.round(v.fuel)+'%'):''));   /* ★[v110.83] 연료량을 배터리 칸 아래 줄에 */ sub('lv-accs', (typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>0)?('끈 지 '+(v.accOffSec<3600?Math.floor(v.accOffSec/60)+'분':Math.floor(v.accOffSec/3600)+'시간')):'');
+    sub('lv-bats', ((typeof v.vbat==='number')?(v.vbat<5?'측정 안 됨':(v.vbat<11.6?'방전 주의':(v.vbat>13.2?'충전 중':'정상'))):'')); sub('lv-accs', (typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>0)?('끈 지 '+(v.accOffSec<3600?Math.floor(v.accOffSec/60)+'분':Math.floor(v.accOffSec/3600)+'시간')):'');
     if(v.ctx){
       if(v.ctx==='park'){ sub('lv-flrs','주차장'+(v.lift?' · 승강기':'')+(typeof v.floorConf==='number'?' · 신뢰 '+v.floorConf+'%':'')); $('lv-flr').textContent=floorStr(v.floor); }
       else if(v.ctx==='cand'&&typeof v.alt==='number'&&Math.abs(v.alt)>=0.5){ $('lv-flr').textContent=(v.alt<0?'↓ ':'↑ ')+Math.abs(v.alt).toFixed(1)+'m'; sub('lv-flrs',(v.alt<0?'내려가는 중':'올라가는 중')+' · 층 확인 중'); }   /* ★[v110.69] 주차장으로 확정되기 전(처음 몇 초)에도 깊이를 1초마다 보여 준다 */
@@ -1393,6 +1398,9 @@ function render(){
     else { src.textContent='—'; src.className='v'; }
     /* [v9] 배터리·시동 */
     var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':(v.vbat<11.6?'bad':(v.vbat>13.2?'ok':''))):''); }
+    /* ★[v110.83] 연료 · 주행 칸 */
+    var fu=$('lv-fuel'); if(fu){ var hasF=(typeof v.fuel==='number'); fu.textContent=hasF?(Math.round(v.fuel)+'%'):'—'; fu.className='v'+(hasF&&v.fuel<=40?' low':''); }
+    var fs=$('lv-fuels'); if(fs){ var ft=[]; if(typeof v.odometer==='number') ft.push(Math.round(v.odometer).toLocaleString()+' km'); if(typeof v.obdAge==='number') ft.push(v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전')); if(!ft.length&&typeof v.fuel!=='number') ft.push('CAN 미연결'); fs.textContent=ft.join(' · ')||'\u00a0'; }
     var ac=$('lv-acc'); if(ac){ ac.textContent=(typeof v.vbat==='number')?(v.acc?'ON':'OFF'):'—'; ac.className='v '+(v.acc?'ok':''); }
     /* 층 보정 현재층 하이라이트 */
     var cur=(v.floor>=1)?String(v.floor):('B'+(1-v.floor));
@@ -1747,6 +1755,7 @@ var ICO={
   layers:'<path d="m12 4 9 5-9 5-9-5Z"/><path d="m3 14 9 5 9-5"/>',
   sat:'<circle cx="12" cy="12" r="3"/><path d="M4 12a8 8 0 0 1 8-8M20 12a8 8 0 0 1-8 8"/>',
   batt:'<rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/>',
+  fuel:'<rect x="4" y="4" width="10" height="16" rx="1.5"/><path d="M7 8h4M14 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
   key:'<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
   stairs:'<path d="M4 19h4v-4h4v-4h4V7h4"/>',
   wrench:'<path d="M14.700 6.300a4 4 0 0 0-5.400 5L4 16.600V20h3.400l5.300-5.300a4 4 0 0 0 5-5.400L14.600 12 12 9.400Z"/>',
