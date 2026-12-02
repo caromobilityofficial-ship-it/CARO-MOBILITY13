@@ -843,7 +843,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.88';
+var CARO_PAGE_VER='110.89';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -2408,6 +2408,8 @@ function remap(){
     /* [v9 단말 추가 필드] */
     v.vbat=num(d.vbat); v.acc=(d.acc===true); v.in1=(d.in1===true); v.in2=(d.in2===true); v.temp=num(d.temp); v.csq=num(d.csq);
     v.immob=(d.immob===true); v.hazUnknown=(d.hazUnknown===true); v.doorOpen=(d.doorOpen===true||d.in1===true); v.accOffSec=num(d.accOffSec);
+    /* ★[v110.89] 차량 CAN 으로 읽은 연료량 · 계기판 주행거리 · 읽은 지 몇 초 (펌웨어 v9.9-76 이상 · can obdon) — v110.83~88 은 화면만 만들고 여기서 옮겨 담지 않아 늘 'CAN 미연결' 이었다 */
+    v.fuel=num(d.fuel); v.odometer=num(d.odometer); v.obdAge=num(d.obdAge);
     /* ★[v9.8 10차 검수] 펌웨어가 보내고 있었지만 화면이 읽지도 않던 안전·설치 진단 필드.
        'full' 보고(10번에 1번)에만 들어오므로 없을 수 있다 — 없으면 그 줄을 안 그린다. */
     v.hazard=(d.hazard===true); v.wdt=(d.wdt===true); v.nvs=(d.nvs===true); v.tlsVerify=(d.tlsVerify===true);
