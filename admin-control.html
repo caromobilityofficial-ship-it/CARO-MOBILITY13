@@ -843,7 +843,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.89';
+var CARO_PAGE_VER='110.90';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1419,16 +1419,28 @@ function render(){
     else { src.textContent='—'; src.className='v'; }
     /* [v9] 배터리·시동 */
     var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':(v.vbat<11.6?'bad':(v.vbat>13.2?'ok':''))):''); }
-    /* ★[v110.86] 연료 · 주행거리 칸 */
-    (function(){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40;
+    /* ★[v110.90] 연료 · 주행거리 칸 — 엔진이 도는 동안은 실시간(5초마다 읽음) : 연료 % 소수 1자리 · 지금 소비 L/h · 이번 시동 거리 · 쓴 연료 · 연비 */
+    (function(){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40, run=v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60;
       var age=(typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'):'';
-      var e=$('lv-fuel'); if(e){ e.textContent=hF?(Math.round(v.fuel)+'%'):'—'; e.className=low?'low':''; }
+      var tk=(typeof v.tripKm==='number')?v.tripKm:null, tl=(typeof v.tripL==='number')?v.tripL:null;
+      var e=$('lv-fuel'); if(e){ e.textContent=hF?((run?v.fuel.toFixed(1):Math.round(v.fuel))+'%'):'—'; e.className=low?'low':''; }
       e=$('lv-fuelg'); if(e){ e.style.width=hF?(Math.max(0,Math.min(100,v.fuel))+'%'):'0'; e.className=low?'low':''; }
-      e=$('lv-fuels'); if(e) e.textContent=hF?(low?'40% 이하 · 연료 요금':(age||'\u00a0')):'CAN 미연결';
-      e=$('lv-odo'); if(e) e.textContent=hO?(Math.round(v.odometer).toLocaleString()+' km'):'—';
-      e=$('lv-odos'); if(e) e.textContent=hO?((age&&typeof v.obdAge==='number'&&v.obdAge>=120)?(age+' · 시동 끈 뒤'):('계기판'+(age?' · '+age:''))):'CAN 미연결';
+      e=$('lv-fuels'); if(e){ var t;
+        if(!hF) t='CAN 미연결';
+        else if(run&&typeof v.fuelLph==='number') t='지금 '+v.fuelLph.toFixed(1)+' L/h'+(tl!=null?' · '+tl.toFixed(2)+' L 씀':'');
+        else if(tl!=null&&tl>0.01) t=(age?age+' · ':'')+tl.toFixed(2)+' L 씀';
+        else t=low?'40% 이하 · 연료 요금':(age||'\u00a0');
+        e.textContent=t; e.title=(tl!=null?'쓴 연료는 엔진 공기 유량으로 계산한 추정값입니다':''); }
+      e=$('lv-odo'); if(e) e.textContent=hO?(v.odometer.toLocaleString(undefined,{minimumFractionDigits:1,maximumFractionDigits:1})+' km'):'—';
+      e=$('lv-odos'); if(e){ var u;
+        if(!hO) u='CAN 미연결';
+        else if(tk!=null) u=(run?'이번 시동 +':'지난 시동 +')+tk.toFixed(1)+' km'+((tl!=null&&tl>0.2&&tk>=1)?' · '+(tk/tl).toFixed(1)+' km/L':'');
+        else u='계기판'+(age?' · '+age:'');
+        e.textContent=u; }
     })();
-    var ac=$('lv-acc'); if(ac){ ac.textContent=(typeof v.vbat==='number')?(v.acc?'ON':'OFF'):'—'; ac.className='v '+(v.acc?'ok':''); }
+    var engOn=(!v.acc&&v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60);   /* ★[v110.90] 시동선(ACC)을 안 물린 차 : 차가 알려 준 엔진 회전으로 시동 ON */
+    var ac=$('lv-acc'); if(ac){ ac.textContent=(typeof v.vbat==='number')?((v.acc||engOn)?'ON':'OFF'):'—'; ac.className='v '+((v.acc||engOn)?'ok':''); }
+    if(engOn){ var acs=$('lv-accs'); if(acs) acs.textContent='엔진 회전 감지(CAN)'; }
     /* 층 보정 현재층 하이라이트 */
     var cur=(v.floor>=1)?String(v.floor):('B'+(1-v.floor));
     document.querySelectorAll('#calgrid .fb').forEach(function(b){
@@ -2410,6 +2422,8 @@ function remap(){
     v.immob=(d.immob===true); v.hazUnknown=(d.hazUnknown===true); v.doorOpen=(d.doorOpen===true||d.in1===true); v.accOffSec=num(d.accOffSec);
     /* ★[v110.89] 차량 CAN 으로 읽은 연료량 · 계기판 주행거리 · 읽은 지 몇 초 (펌웨어 v9.9-76 이상 · can obdon) — v110.83~88 은 화면만 만들고 여기서 옮겨 담지 않아 늘 'CAN 미연결' 이었다 */
     v.fuel=num(d.fuel); v.odometer=num(d.odometer); v.obdAge=num(d.obdAge);
+    /* ★[v110.90] 이번 시동부터 — 달린 거리 · 쓴 연료(추정) · 지금 연료 소비(L/h) · 엔진 도는 중 (펌웨어 v9.9-78) */
+    v.tripKm=num(d.tripKm); v.tripL=num(d.tripL); v.fuelLph=num(d.fuelLph); v.tripRun=(d.tripRun===true);
     /* ★[v9.8 10차 검수] 펌웨어가 보내고 있었지만 화면이 읽지도 않던 안전·설치 진단 필드.
        'full' 보고(10번에 1번)에만 들어오므로 없을 수 있다 — 없으면 그 줄을 안 그린다. */
     v.hazard=(d.hazard===true); v.wdt=(d.wdt===true); v.nvs=(d.nvs===true); v.tlsVerify=(d.tlsVerify===true);
