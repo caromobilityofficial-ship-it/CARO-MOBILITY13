@@ -6,7 +6,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
-  var KINDS=[['fine','과태료·범칙금'],['toll','하이패스·통행료'],['repair','수리비'],['cleaning','청소비'],['idle','휴차료'],['fuel','연료·충전비'],['penalty','패널티'],['other','기타']];
+  var KINDS=[['fine','과태료·범칙금'],['toll','하이패스·통행료'],['repair','수리비'],['cleaning','청소비'],['idle','휴차료'],['fuel','연료·충전비'],['penalty','패널티'],['delivery','탁송료'],['parking','주차비'],['other','기타']];   /* ★[v110.92] 탁송료 · 주차비 (지정 거점 외 반납 — 서버 v108.6 필요) */
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function notify(m){ try{ if(window.toast) return toast(m); }catch(e){} alert(m); }
   var ov=null;

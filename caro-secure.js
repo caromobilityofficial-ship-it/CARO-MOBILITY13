@@ -113,6 +113,7 @@
     try{ if(window.renderMyReservations) renderMyReservations(); }catch(e){}
     try{ if(window.renderCars) renderCars(); if(window.updateMapMarkers) updateMapMarkers(); }catch(e){}
     try{ window.ctrlResIdx = -1; }catch(e){}
+    try{ if(window.caroAfterReturn) window.caroAfterReturn(); }catch(e){}   /* ★[v110.92] 반납 끝 → 반납 화면 · 차량 제어 닫고 홈(대기화면)으로 */
   }
 
   /* ───────────────────────── 테스트 모드 띠 ───────────────────────── */
@@ -312,10 +313,11 @@
       finishLocalReturn(r);
       if(res.amount > 0 && res.orderId){
         var why = (res.breakdown || []).map(function(b){ return b.label + ' ' + Number(b.amount).toLocaleString() + '원'; }).join(', ');
-        toast('✅ ' + (res.stationName || '거점') + ' 반납 완료. 추가 요금 ' + Number(res.amount).toLocaleString() + '원' + (why ? ' (' + why + ')' : '') + ' — 결제 화면으로 이동합니다.');
+        toast('✅ ' + (res.stationName || '거점') + ' 반납 완료. 추가 요금 ' + Number(res.amount).toLocaleString() + '원' + (why ? ' (' + why + ')' : '') + (res.altReturn ? ' · 탁송료 · 주차비는 운영팀 확인 뒤 따로 안내' : '') + ' — 결제 화면으로 이동합니다.');
         return new Promise(function(r2){ setTimeout(r2, 1200); }).then(function(){ return requestToss(res.orderId, res.amount, '차량 반납 정산', 'settlement'); });
       }
-      toast('✅ ' + (res.stationName || '거점') + ' 반납 완료. 이용해 주셔서 감사합니다 🚗');
+      toast(res.altReturn ? '✅ 반납 완료 — 지정 거점이 아닌 곳이라 탁송료 · 주차비는 운영팀이 확인한 뒤 안내드립니다'   /* ★[v110.92] */
+                          : '✅ ' + (res.stationName || '거점') + ' 반납 완료. 이용해 주셔서 감사합니다 🚗');
     }).catch(function(e){
       try{ var rb=document.getElementById('rtSubmit'); if(rb){ rb.disabled=false; rb.textContent='반납하기'; } }catch(x){}
       var m = (e && e.code === 1) ? '위치 권한이 꺼져 있어 반납 위치를 확인할 수 없습니다. 설정에서 위치 권한을 허용해 주세요.'

@@ -880,6 +880,9 @@
     var body=document.querySelector('#home-screen .home-body');
     var bar=document.getElementById('caro-rental-bar');
     var res=getActiveRes();
+    /* ★[v110.92] 차량 제어는 '시작 10분 전 ~ 종료 24시간 뒤 · 반납 전' 예약만 (서버 issueCommand 와 같은 범위).
+       그 밖(먼 미래 예약 · 반납 끝 · 오래 지난 예약)에는 홈에 '차량 제어' 바를 띄우지 않는다 */
+    if(res){ var s_=asDate(res.start).getTime(), e_=asDate(res.end).getTime(), n_=Date.now(); if(!(n_>=s_-10*60000 && n_<=e_+24*3600000)) res=null; }
     if(!res || !homeActive){
       if(bar) bar.style.display='none';
       if(body) body.style.paddingBottom='';
@@ -2233,7 +2236,7 @@
   function fmtOverdue(min){ var h=Math.floor(min/60),m=min%60; return (h>0?h+'시간 ':'')+m+'분'; }
 
   /* ───────── 상태 ───────── */
-  var ST={res:null, checks:[false,false,false,false], park:'spot', photos:[], retPhotos:[], costs:null};
+  var ST={res:null, checks:[false,false,false,false], park:'spot', photos:[], retPhotos:[], costs:null, agree:false};
 
   /* ───────── 반납 화면 ───────── */
   var CHK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -2259,6 +2262,11 @@
             +'<textarea class="rt-desc" id="rtDesc" rows="3" placeholder="주차한 위치를 자세히 적어주세요 (예: ○○빌딩 지하 2층 B-12)"></textarea>'
             +'<button class="rt-photo" id="rtPhoto">사진 첨부 (0장)</button>'
             +'<div class="rt-photos" id="rtPhotos"></div>'
+            /* ★[v110.92] 지정 거점이 아닌 곳에 반납 → 탁송료 · 주차비(실비) 청구 고지 + 동의 */
+            +'<div class="rt-fee"><b>지정 거점이 아닌 곳에 반납하면 비용이 추가로 청구됩니다</b>'
+              +'<div>· 차량을 거점으로 옮기는 <b>탁송료</b></div><div>· 지금 세운 곳의 <b>주차 요금</b> (실비)</div>'
+              +'<div class="rt-fee-s">금액은 운영팀이 확인한 뒤 알려 드리며, 마이페이지 › 미납 내역에서 결제할 수 있습니다.</div></div>'
+            +'<button class="rt-agree" id="rtAgree"><span class="rt-box">'+CHK+'</span><span>위 비용 청구에 동의합니다</span></button>'
           +'</div>'
         +'</div>'
         +'<div class="rt-sec"><div class="rt-lbl">정산 내역</div><div class="rt-sum" id="rtSum"></div></div>'
@@ -2270,17 +2278,21 @@
     ov.querySelector('#rtRetPhoto').addEventListener('click',addRetPhoto);
     ov.querySelectorAll('.rt-pk').forEach(function(b){ b.addEventListener('click',function(){ ST.park=b.getAttribute('data-p'); renderPark(); renderSubmit(); }); });
     ov.querySelector('#rtDesc').addEventListener('input',renderSubmit);
+    ov.querySelector('#rtAgree').addEventListener('click',function(){ ST.agree=!ST.agree; renderPark(); renderSubmit(); });
     ov.querySelector('#rtSubmit').addEventListener('click',submit);
     return ov;
   }
   function renderChecks(){
     var box=document.getElementById('rtChecks'); if(!box) return;
-    box.innerHTML=CHECKS.map(function(c,i){ return '<button class="rt-item'+(ST.checks[i]?' on':'')+'" data-i="'+i+'"><span class="rt-box">'+CHK+'</span><span class="rt-itl">'+c+'</span></button>'; }).join('');
+    box.innerHTML=CHECKS.map(function(c,i){ if(i===3&&ST.park==='other') c='주차가 허용된 곳에 바르게 주차했습니다';   /* ★[v110.92] 다른 장소면 '지정 주차구역' 대신 */
+      return '<button class="rt-item'+(ST.checks[i]?' on':'')+'" data-i="'+i+'"><span class="rt-box">'+CHK+'</span><span class="rt-itl">'+c+'</span></button>'; }).join('');
     box.querySelectorAll('.rt-item').forEach(function(b){ b.addEventListener('click',function(){ var i=+b.getAttribute('data-i'); ST.checks[i]=!ST.checks[i]; renderChecks(); renderSubmit(); }); });
   }
   function renderPark(){
     document.querySelectorAll('.rt-pk').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-p')===ST.park); });
     var o=document.getElementById('rtOther'); if(o) o.classList.toggle('open', ST.park==='other');
+    var ag=document.getElementById('rtAgree'); if(ag) ag.classList.toggle('on', !!ST.agree);
+    renderChecks();
   }
   function renderPhotos(){
     var box=document.getElementById('rtPhotos'); if(box) box.innerHTML=ST.photos.map(function(p){ return '<img src="'+p+'"/>'; }).join('');
@@ -2334,7 +2346,7 @@
     box.innerHTML=rows+'<div class="rt-tot"><span>합계</span><b>'+won(c.total)+'원</b></div>'
       +((!c.drivenKm&&c.hipass<=0)?'<div class="rt-note">※ 주행거리·하이패스는 디바이스 측정값이 들어오면 자동 합산됩니다.</div>':'');
   }
-  function parkOk(){ if(ST.park==='spot') return true; var d=document.getElementById('rtDesc'); return !!(d&&d.value.trim())&&ST.photos.length>0; }
+  function parkOk(){ if(ST.park==='spot') return true; var d=document.getElementById('rtDesc'); return !!(d&&d.value.trim())&&ST.photos.length>0&&!!ST.agree; }
   function retPhotoOk(){ return ST.retPhotos.length>=RET_PHOTO_MIN; }
   function renderSubmit(){
     var btn=document.getElementById('rtSubmit'); if(!btn) return;
@@ -2345,7 +2357,7 @@
 
   function openRet(){
     var res=activeRes(); if(!res){ toast('반납할 차량 정보를 찾을 수 없습니다.'); return; }
-    ST={res:res, checks:[false,false,false,false], park:'spot', photos:[], retPhotos:[], costs:calcCosts(res)};
+    ST={res:res, checks:[false,false,false,false], park:'spot', photos:[], retPhotos:[], costs:calcCosts(res), agree:false};
     var ov=document.getElementById('caro-ret-ov')||build();
     renderChecks(); renderPark(); renderPhotos(); renderRetPhotos(); renderSum(); renderSubmit();
     requestAnimationFrame(function(){ ov.classList.add('open'); ov.querySelector('.rt-body').scrollTop=0; });
@@ -2378,17 +2390,18 @@
   var _submitting=false;
   function submit(){
     if(!ST.checks.every(Boolean)){ toast('반납 확인 항목을 모두 체크해 주세요.'); return; }
-    if(!parkOk()){ toast('다른 장소 주차 시 위치 설명과 사진(1장 이상)을 입력해 주세요.'); return; }
+    if(!parkOk()){ toast('다른 장소 주차 시 위치 설명 · 사진(1장 이상) · 비용 청구 동의가 필요합니다.'); return; }
     if(!retPhotoOk()){ toast('반납 외관 사진을 '+RET_PHOTO_MIN+'장 이상 찍어 주세요.'); return; }
     if(_submitting) return; _submitting=true;
     /* ★[24차] 반납 사진 올리고 체크리스트와 함께 서버(completeReturn)에 넘긴다 */
     var btn=document.getElementById('rtSubmit'); if(btn){ btn.disabled=true; btn.textContent='사진 저장 중…'; }
     var checklist={}; CHECK_KEYS.forEach(function(k,i){ checklist[k]=!!ST.checks[i]; });
     uploadRetPhotos(ST.res).then(function(urls){
-      window.__caroReturnExtra={ checklist:checklist, returnPhotos:urls, returnPhotoCount:ST.retPhotos.length, altPark:(ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length }:null };
+      window.__caroReturnExtra={ checklist:checklist, returnPhotos:urls, returnPhotoCount:ST.retPhotos.length, altPark:(ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length, agreed:!!ST.agree }:null };
       try{ if(ST.park==='other' && window.caroSaveAltPark) window.caroSaveAltPark((document.getElementById('rtDesc')||{}).value||'', ST.photos.slice()); }catch(e){}
       _submitting=false; submitAfterPhotos();
-    }).catch(function(){ _submitting=false; window.__caroReturnExtra={ checklist:checklist, returnPhotos:[], returnPhotoCount:ST.retPhotos.length }; submitAfterPhotos(); });
+    }).catch(function(){ _submitting=false; window.__caroReturnExtra={ checklist:checklist, returnPhotos:[], returnPhotoCount:ST.retPhotos.length,
+      altPark:(ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length, agreed:!!ST.agree }:null }; submitAfterPhotos(); });   /* ★[v110.92] 사진 올리기가 실패해도 '다른 장소' 정보는 보낸다 (예전엔 빠져서 거점 밖이면 거부됐다) */
   }
   function submitAfterPhotos(){
     if(ST.park==='other'){ try{ ST.res.altPark={desc:document.getElementById('rtDesc').value.trim(), photos:ST.photos.length, at:Date.now()}; }catch(e){} }
@@ -2509,9 +2522,13 @@
    +'.rt-pk{padding:13px;border:1px solid var(--border-l,#e7eaef);border-radius:12px;background:#fff;font-size:.88rem;font-weight:700;color:#18191c;cursor:pointer;font-family:inherit;}'
    +'.rt-pk.on{background:#18191c;color:#fff;border-color:#18191c;}'
    +'.rt-other{max-height:0;overflow:hidden;transition:max-height .28s ease;}'
-   +'.rt-other.open{max-height:520px;margin-top:10px;}'
+   +'.rt-other.open{max-height:900px;margin-top:10px;}'
    +'.rt-desc{width:100%;border:1px solid var(--border-l,#e7eaef);border-radius:12px;padding:12px;font-size:.88rem;font-family:inherit;resize:none;box-sizing:border-box;}'
    +'.rt-photo{margin-top:9px;width:100%;padding:12px;border:1px dashed #c2c7cf;border-radius:12px;background:#fff;font-size:.85rem;font-weight:600;color:#18191c;cursor:pointer;font-family:inherit;}'
+   +'.rt-fee{margin-top:10px;padding:12px 13px;border-radius:12px;background:#fff6e8;border:1px solid #f0d3a2;font-size:.8rem;line-height:1.6;color:#5b4318;}'
+   +'.rt-fee>b{display:block;color:#a3541b;font-size:.84rem;margin-bottom:3px;}.rt-fee .rt-fee-s{font-size:.74rem;color:#7a6a4f;margin-top:5px;}'
+   +'.rt-agree{display:flex;align-items:center;gap:10px;width:100%;margin-top:9px;padding:12px;border:1px solid var(--border-l,#e7eaef);border-radius:12px;background:#fff;font-size:.86rem;font-weight:700;color:#18191c;cursor:pointer;font-family:inherit;text-align:left;}'
+   +'.rt-agree .rt-box{flex-shrink:0;}.rt-agree .rt-box svg{width:15px;height:15px;opacity:0;}.rt-agree.on{border-color:#18191c;}.rt-agree.on .rt-box{background:#1d7a3a;border-color:#1d7a3a;}.rt-agree.on .rt-box svg{opacity:1;}'
    +'.rt-photos{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;}'
    +'.rt-photos img{width:60px;height:50px;object-fit:cover;border-radius:9px;border:1px solid var(--border-l,#e7eaef);}'
    +'.rt-sum{background:#fff;border:1px solid var(--border-l,#e7eaef);border-radius:14px;padding:15px;}'
@@ -7771,3 +7788,80 @@
     try{ if(window.showToast) showToast('관리 기능은 관제프로그램에서 이용해 주세요'); }catch(e){}
   };
 })();
+
+/* ═══════════════════════════════════════════════════════════
+   CARO MOBILITY — ★[v110.92] 차량 제어 노출 제한 + 반납 뒤 대기화면
+   · 차량 제어 페이지는 '지금 쓸 수 있는 예약'(시작 10분 전 ~ 종료 24시간 뒤 · 반납 전)이 있을 때만 열린다
+     (예약 · 이용이 없는 사용자에게 제어 화면이 남아 있지 않게 — 서버 issueCommand 도 같은 범위로 명령을 막는다)
+   · 열려 있는 동안 반납이 끝나거나(직원 강제 반납 포함) 시간이 지나면 저절로 닫고 홈(대기화면)으로
+   · 반납이 끝나면 반납 화면 · 차량 제어 · 스마트키를 모두 닫고 홈(대기화면)으로 (caro-secure.js 가 부름)
+═══════════════════════════════════════════════════════════ */
+(function(){ 'use strict';
+  var BEFORE=10*60000, AFTER=24*3600000;
+  function ms(x){ var d=(x instanceof Date)?x:new Date(x); return d.getTime(); }
+  function inWin(r, now){
+    if(!r||r.returned||r.status==='cancelled'||r.status==='returned'||!r.start||!r.end) return false;
+    var s=ms(r.start), e=ms(r.end); if(isNaN(s)||isNaN(e)) return false;
+    now=now||Date.now(); return now>=s-BEFORE && now<=e+AFTER;
+  }
+  function usable(){
+    var rs=window.myReservations||[], now=Date.now(), cur=null;
+    rs.forEach(function(r){ if(!inWin(r,now)) return; var on=now>=ms(r.start)&&now<=ms(r.end);
+      if(!cur){ cur=r; return; } var curOn=now>=ms(cur.start)&&now<=ms(cur.end);
+      if(on&&!curOn) cur=r; else if(on===curOn && ms(r.start)<ms(cur.start)) cur=r; });
+    return cur;
+  }
+  function nextRes(){
+    var rs=window.myReservations||[], now=Date.now(), nx=null;
+    rs.forEach(function(r){ if(!r||r.returned||!r.start) return; var s=ms(r.start); if(s-BEFORE>now && (!nx||s<ms(nx.start))) nx=r; });
+    return nx;
+  }
+  function toast(m){ try{ if(window.showToast) showToast(m); }catch(e){} }
+  function fmt(d){ d=new Date(d); var p=function(n){return n<10?'0'+n:n;}; return (d.getMonth()+1)+'/'+d.getDate()+' '+p(d.getHours())+':'+p(d.getMinutes()); }
+  function goHome(){ try{ if(typeof window.goTo==='function') window.goTo('home-screen'); }catch(e){} }
+  function closeAll(){
+    try{ if(window.caroCloseReturnScreen) window.caroCloseReturnScreen(); }catch(e){}
+    try{ var rov=document.getElementById('caro-ret-ov'); if(rov) rov.classList.remove('open'); }catch(e){}
+    try{ var m=document.getElementById('home-ctrl-modal');
+      if(m&&m.classList.contains('open')){ if(typeof window.closeHomeCtrlDirect==='function') window.closeHomeCtrlDirect(); else if(window.closeModal) window.closeModal('home-ctrl-modal'); } }catch(e){}
+    try{ ['photo-modal-overlay','return-park-modal','alt-park-modal'].forEach(function(id){ var el=document.getElementById(id); if(el&&el.classList.contains('open')&&window.closeModal) window.closeModal(id); }); }catch(e){}
+    try{ var b=document.getElementById('caro-rental-bar'); if(b) b.style.display='none'; }catch(e){}
+    try{ window.ctrlResIdx=-1; }catch(e){}
+    window.__caroCtrlBook=null;
+  }
+  window.caroAfterReturn=function(){ closeAll(); goHome(); };
+
+  /* ① 열기 제한 — 맨 바깥에서 먼저 확인 */
+  function wrap(){
+    if(typeof window.openHomeCtrl!=='function') return false;
+    if(window.openHomeCtrl.__caroGate) return true;
+    var o=window.openHomeCtrl;
+    window.openHomeCtrl=function(){
+      var u=usable();
+      if(!u){ var nx=nextRes(); toast(nx?('대여 시작 10분 전부터 차량 제어를 쓸 수 있어요 ('+fmt(nx.start)+' 시작)'):'지금 이용 중인 예약이 없습니다'); return; }
+      window.__caroCtrlBook=u.bookNo;
+      return o.apply(this,arguments);
+    };
+    window.openHomeCtrl.__caroGate=true;
+    return true;
+  }
+  /* ② 열려 있는 동안 — 반납 끝 · 시간 끝 · 예약 취소면 닫고 홈으로 */
+  function watch(){
+    var m=document.getElementById('home-ctrl-modal'); if(!m||!m.classList.contains('open')) return;
+    if(document.getElementById('caro-ret-ov') && document.getElementById('caro-ret-ov').classList.contains('open')) return;   /* 반납 화면 진행 중에는 건드리지 않음 */
+    var rs=window.myReservations||[], bk=window.__caroCtrlBook, r=null;
+    if(bk){ for(var i=0;i<rs.length;i++){ if(rs[i]&&rs[i].bookNo===bk){ r=rs[i]; break; } } }
+    else if(typeof window.ctrlResIdx==='number' && window.ctrlResIdx>=0) r=rs[window.ctrlResIdx]||null;
+    if(!rs.length && !window._caroResLoaded) return;   /* 예약 정보가 아직 안 왔으면 기다림 */
+    if(r && inWin(r)) return;
+    closeAll(); goHome();
+    toast(r&&r.returned?'반납이 완료되어 차량 제어를 닫았습니다':'이용 시간이 끝나 차량 제어를 닫았습니다');
+  }
+  function boot(){
+    if(!wrap()){ var n=0, iv=setInterval(function(){ if(wrap()||++n>40) clearInterval(iv); },300); }
+    setInterval(watch, 2000);
+    console.log('[차량제어] ✅ 이용 중일 때만 열림 · 반납 뒤 홈(대기화면)');
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
+})();
+
