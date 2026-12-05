@@ -2316,6 +2316,10 @@ function updateDuration(){
   box.style.borderColor='';
   updatePriceSummary();
 }
+/* ★[v110.97] 1일 요금 상한 — 서버(quoteReservation)와 같은 규칙 : 24시간마다 최대 10시간분 (대여료 · 보험료 모두) */
+function caroBillHours(h){ h=Math.max(0,Math.ceil(Number(h)||0)); return Math.floor(h/24)*10+Math.min(h%24,10); }
+function caroBillMins(m){ m=Math.max(0,Math.round(Number(m)||0)); return Math.floor(m/1440)*600+Math.min(m%1440,600); }
+window.caroBillHours=caroBillHours; window.caroBillMins=caroBillMins;
 function fmtDT(d){
   if(!d||isNaN(new Date(d).getTime())) return '—';
   if(!(d instanceof Date)) d=new Date(d);
@@ -2338,19 +2342,22 @@ function updatePriceSummary(){
   var e=new Date(document.getElementById('res-end').value);
   if(isNaN(s)||isNaN(e)||e<=s) return;
   var hrs=Math.ceil((e-s)/3600000);
+  var bh=caroBillHours(hrs);   /* ★[v110.97] 24시간마다 최대 10시간분 */
   var ins=selectedIns||INSURANCE[0];
-  var carCost=selectedCar.pricePerHour*hrs;
-  var insCost=ins.pricePerHour*hrs;
+  var carCost=selectedCar.pricePerHour*bh;
+  var insCost=ins.pricePerHour*bh;
   var pa=document.getElementById('point-amount');
   pointDiscount=0;   /* ★[23차] 포인트 장부가 생기기 전까지 0 (서버도 0으로 계산) */
-  var freeAmt=caroFirstFreeAmt(selectedCar, hrs);
-  var total=Math.max(0,carCost+insCost-couponDiscount-pointDiscount-freeAmt);
+  var bizAmt=(typeof window.caroBizDiscount==='function')?window.caroBizDiscount(carCost, s):0;   /* ★[v110.97] 업무용(비즈) 할인 */
+  var freeAmt=bizAmt?0:caroFirstFreeAmt(selectedCar, hrs);
+  var total=Math.max(0,carCost+insCost-couponDiscount-pointDiscount-freeAmt-bizAmt);
   var sum=document.getElementById('price-summary');
   if(!sum) return;
   var insName=currentLang==='en'?ins.nameen:currentLang==='ja'?ins.nameja:currentLang==='zh'?ins.namezh:ins.name;
   sum.style.display='block';
   sum.innerHTML=
-    '<div class="price-row"><span>차량 요금</span><span>'+carCost.toLocaleString()+'원</span></div>'+
+    '<div class="price-row"><span>차량 요금'+(bh<hrs?' <small style="color:#8a8f99;font-weight:600">('+hrs+'시간 중 '+bh+'시간분 · 하루 최대 10시간 요금)</small>':'')+'</span><span>'+carCost.toLocaleString()+'원</span></div>'+
+    (bizAmt>0?'<div class="price-row"><span>비즈 할인</span><span style="color:#1d7a3a">-'+bizAmt.toLocaleString()+'원</span></div>':'')+
     '<div class="price-row"><span>면책 ('+insName+')</span><span>'+insCost.toLocaleString()+'원</span></div>'+
     (freeAmt>0?'<div class="price-row"><span>첫 1시간 무료 <small style="color:#8a8f99;font-weight:600">(보험료 별도)</small></span><span style="color:#1d7a3a">-'+freeAmt.toLocaleString()+'원</span></div>':'')+
     (couponDiscount>0?'<div class="price-row"><span>쿠폰 할인</span><span style="color:#1d7a3a">-'+couponDiscount.toLocaleString()+'원</span></div>':'')+
@@ -2394,12 +2401,15 @@ function goToPayment(){
   }
 
   var hrs=Math.ceil((e-s)/3600000);
+  var bh=caroBillHours(hrs);   /* ★[v110.97] 24시간마다 최대 10시간분 */
   var ins=selectedIns||INSURANCE[0];
   var pa=document.getElementById('point-amount');
   pointDiscount=0;   /* ★[23차] 포인트 장부가 생기기 전까지 0 (서버도 0으로 계산) */
-  var freeAmt=caroFirstFreeAmt(selectedCar, hrs);
-  var total=Math.max(0,(selectedCar.pricePerHour+ins.pricePerHour)*hrs-couponDiscount-pointDiscount-freeAmt);
-  window._payData={car:selectedCar,ins:ins,hrs:hrs,total:total,start:s,end:e};
+  var carCost=selectedCar.pricePerHour*bh, insCost=ins.pricePerHour*bh;
+  var bizAmt=(typeof window.caroBizDiscount==='function')?window.caroBizDiscount(carCost, s):0;
+  var freeAmt=bizAmt?0:caroFirstFreeAmt(selectedCar, hrs);
+  var total=Math.max(0,carCost+insCost-couponDiscount-pointDiscount-freeAmt-bizAmt);
+  window._payData={car:selectedCar,ins:ins,hrs:hrs,bh:bh,carCost:carCost,insCost:insCost,free:freeAmt,biz:bizAmt,total:total,start:s,end:e};
   var pcc=document.getElementById('pay-car-card');
   var insName=currentLang==='en'?ins.nameen:currentLang==='ja'?ins.nameja:currentLang==='zh'?ins.namezh:ins.name;
   if(pcc) pcc.innerHTML=
@@ -2414,7 +2424,8 @@ function goToPayment(){
       '</div>'+
     '</div>';
   var ptr=document.getElementById('pay-total-row');
-  if(ptr) ptr.textContent='총 결제 금액: '+total.toLocaleString()+'원'+(freeAmt>0?' (첫 1시간 무료 적용 · 보험료 별도)':'');
+  if(ptr) ptr.textContent='총 결제 금액: '+total.toLocaleString()+'원'+(bizAmt>0?' (비즈 할인 적용)':(freeAmt>0?' (첫 1시간 무료 적용 · 보험료 별도)':''))+(bh<hrs?' · 하루 최대 10시간 요금':'');
+  try{ if(typeof window.caroBizPayPaint==='function') window.caroBizPayPaint(); }catch(_e){}
   renderPayMethods();
     goTo('payment-screen');
     /* BL 모드 결제 화면 스타일 */
@@ -6368,6 +6379,7 @@ function startReservationsListener(){
           bookNo:d.bookNo||doc.id, car:d.car, ins:d.ins,
           start:resFromServerDate(d.start), end:resFromServerDate(d.end),
           hrs:d.hrs||0, total:d.total||0,
+          billHrs:d.billHrs||0, billedMins:(d.billedMins!=null?Number(d.billedMins):null), biz:d.biz||null, bizAmt:d.bizAmt||0,   /* ★[v110.97] 1일 상한 · 비즈 */
           returned:!!d.returned, returnedAt:resFromServerDate(d.returnedAt),
           extendedMins:d.extendedMins||0, extensionHistory:d.extensionHistory||[],
           refundPct:d.refundPct||0, refundAmt:d.refundAmt||0,

@@ -103,7 +103,8 @@
    +'.cpx-fld .w{font-size:.7rem;color:#8b909a;padding-left:4px;}'
    +'.cpx-foot{padding:12px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #2a2d34;display:flex;gap:8px;}'
    +'.cpx-save{flex:1;background:linear-gradient(135deg,#c8a96e,#a5854e);color:#17181b;border:none;border-radius:12px;padding:13px;font-size:.94rem;font-weight:800;font-family:inherit;cursor:pointer;}'
-   +'.cpx-save:active{transform:scale(.99);}';
+   +'.cpx-save:active{transform:scale(.99);}'
+   +'.cpx-preset{background:#22262c;color:#e9eaed;border:1px solid #3a3f47;border-radius:12px;padding:13px 14px;font-size:.86rem;font-weight:800;font-family:inherit;cursor:pointer;}';
   (document.head||document.documentElement).appendChild(st);
 
   var ov=null;
@@ -146,6 +147,19 @@
     try{ syncApplied(); }catch(e){}
   }
 
+  /* ★[v110.97] 2026-12-06 요금 재계산 — 신차 가격(2027년형)·취득세·보험료·주차·인건비·카드수수료를 넣고 가동률 25%에서 적자가 안 나는 값
+     [비성수기 평일 낮, 비성수기 심야(20~08), 비성수기 주말·공휴일, 성수기 평일, 성수기 주말] — 칸만 채우고 저장은 사람이 누른다 */
+  var PRESET_1206=[ [/모닝/,[5400,4900,7000,10300,10900]], [/아반떼/,[7400,6700,9600,11500,12200]], [/쏘나타/,[8600,7800,11200,12900,13400]], [/코나/,[7500,6800,9800,12800,13500]], [/셀토스/,[7700,7000,10000,12700,13300]] ];
+  function applyPreset(){
+    var n=0, KEYS=['owd','own','owe','pwd','pwe'];
+    ov.querySelectorAll('.cpx-card').forEach(function(c){
+      var nm=c.getAttribute('data-card')||''; if(/아반떼\s*N|N\s*라인|하이브리드|EV|일렉트릭|루프탑|캠퍼/.test(nm)) return;
+      var hit=PRESET_1206.filter(function(p){ return p[0].test(nm); })[0]; if(!hit) return;
+      KEYS.forEach(function(k,i){ var inp=c.querySelector('input[data-k="'+k+'"]'); if(inp){ inp.value=hit[1][i]; inp.style.color='#7fd4a8'; } }); n++;
+    });
+    toast(n?('새 요금표를 '+n+'개 차종 칸에 채웠습니다 — 확인 후 [저장]을 누르세요'):'채울 차종이 없습니다 (모닝·아반떼·쏘나타·코나·셀토스)');
+  }
+
   function build(){
     if(ov) return;
     ov=document.createElement('div'); ov.id='cpx-ov';
@@ -156,11 +170,12 @@
       +'<div class="cpx-note">· 주말요금 자동 적용: <b>금요일 18시~ + 토·일 + 공휴일</b><br>· 심야요금(비성수기 평일): <b>20:00~08:00</b> 자동 적용 (비우면 비성수기 평일 요금 적용)<br>· 동일 차종은 한 번만 입력하면 같은 차종 전체에 적용됩니다.<br>· 비워두면 해당 차종은 기존 기본요금이 적용됩니다.</div>'
       +'<div class="cpx-search"><input type="text" placeholder="차종 검색 (예: 아반떼, GV80)"/></div>'
       +'<div class="cpx-list"></div>'
-      +'<div class="cpx-foot"><button class="cpx-save" type="button">저장</button></div>'
+      +'<div class="cpx-foot"><button class="cpx-preset" type="button" title="2026-12-06 요금 재계산(적자 없는 요금) 값을 칸에 채웁니다. 저장은 직접 누르세요">새 요금표 채우기</button><button class="cpx-save" type="button">저장</button></div>'
       +'</div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', function(e){ if(e.target===ov) close(); });
     ov.querySelector('.cpx-x').onclick=close;
+    ov.querySelector('.cpx-preset').onclick=applyPreset;
     ov.querySelector('.cpx-save').onclick=doSave;
     ov.querySelector('.cpx-search input').addEventListener('input', function(){ renderList(this.value.trim()); });
     ov.querySelectorAll('[data-season]').forEach(function(b){

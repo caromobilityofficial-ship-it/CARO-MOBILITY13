@@ -211,7 +211,8 @@
       start: s.toISOString(), end: e.toISOString(),
       insId: (ins && ins.id) || 'premium',
       coupon: '',   /* ★[v110.7] CARO30 종료 — 첫 1시간 무료는 서버가 자동 적용 */
-      points: Number(window.pointDiscount || 0)
+      points: Number(window.pointDiscount || 0),
+      biz: !!(window.__caroPayBiz && window.CARO_BIZ && window.CARO_BIZ.active)   /* ★[v110.97] 업무용(비즈) — 할인율은 서버가 정한다 */
     }).then(function(r){
       if(!r || !r.orderId) throw new Error('주문 생성 실패');
       if(r.amount !== pd.total){ log('금액 재계산: 화면', pd.total, '→ 서버', r.amount); }

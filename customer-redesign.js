@@ -105,7 +105,7 @@
   var PLANS=[
     {tag:'개인', name:'CARO 라이트', price:'월 4,900원', ic:'user'},
     {tag:'추천', name:'CARO 플러스', price:'월 14,900원', ic:'crown'},
-    {tag:'법인', name:'CARO 비즈',   price:'월 99,000원', ic:'biz'}
+    {tag:'법인', name:'CARO 비즈',   price:'월회비 0원 · 대여료 5%', ic:'biz'}
   ];
   var BN_ICONS={
     coupon:'<path d="M3 8.4A1.4 1.4 0 0 1 4.4 7h15.2A1.4 1.4 0 0 1 21 8.4v2a1.8 1.8 0 0 0 0 3.4v1.8A1.4 1.4 0 0 1 19.6 17H4.4A1.4 1.4 0 0 1 3 15.6v-1.8a1.8 1.8 0 0 0 0-3.4Z"/><circle cx="9.6" cy="10.4" r="1"/><circle cx="14.4" cy="13.6" r="1"/><path d="M15 10 9 14"/>',
@@ -1753,7 +1753,15 @@
     m=Math.round(m/10)*10;
     if(m<10)m=10; if(m>CUR.max)m=CUR.max;
     CUR.val=m; window.selectedExtendMins=m;
-    var carCost=Math.round(CUR.carRate*(m/60)), insCost=Math.round(CUR.insRate*(m/60)), total=carCost+insCost;
+    var bm=m;   /* ★[v110.97] 서버(createOrder 연장)와 같은 계산 — 새 예약(billedMins 있음)은 하루 최대 10시간분, 비즈 예약은 대여료 할인 */
+    if(CUR.res && CUR.res.billedMins!=null && typeof window.caroBillMins==='function'){
+      var s0=(CUR.res.start instanceof Date)?CUR.res.start:new Date(CUR.res.start), e0=(CUR.res.end instanceof Date)?CUR.res.end:new Date(CUR.res.end);
+      var durOld=Math.round((e0.getTime()-s0.getTime())/60000);
+      bm=Math.max(0, window.caroBillMins(durOld+m)-Number(CUR.res.billedMins));
+    }
+    var carCost=Math.round(CUR.carRate*(bm/60)), insCost=Math.round(CUR.insRate*(bm/60));
+    if(CUR.res && CUR.res.billedMins!=null && CUR.res.biz && Number(CUR.res.biz.pct)>0) carCost-=Math.round(carCost*Number(CUR.res.biz.pct));
+    var total=carCost+insCost;
     if(el('cxDisp')) el('cxDisp').textContent='+ '+fmtDur(m);
     var sl=el('cxSlider'); if(sl && +sl.value!==m) sl.value=m;
     var box=el('ext-confirm-box'); if(box) box.classList.add('show');
@@ -5622,13 +5630,20 @@
   }
 
   /* ── 내 멤버십 렌더 ── */
-  function getPlan(){ try{ return JSON.parse(localStorage.getItem('caro_plan_v1')||'null'); }catch(e){ return null; } }
+  /* ★[v110.97] 개인 멤버십은 결제 연동 전 — 예전 '가입(데모)' 저장값은 실제 결제가 아니므로 지우고 보여 주지 않는다 */
+  function getPlan(){ try{ if(!(window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.membership)){ localStorage.removeItem('caro_plan_v1'); return null; } return JSON.parse(localStorage.getItem('caro_plan_v1')||'null'); }catch(e){ return null; } }
   function fmtDate(ts){ var d=new Date(ts); return (d.getMonth()+1)+'/'+d.getDate(); }
   function renderMy(){
     var body=document.getElementById('myMbsBody'); if(!body) return;
     var p=getPlan();
     if(!p){
-      body.innerHTML='<div class="mm-empty"><div class="ic">💳</div><div class="msg">아직 가입한 멤버십이 없어요.<br>플랜을 골라 더 저렴하게 이용해 보세요.</div>'+
+      var bz=window.CARO_BIZ||{};
+      if(bz.memberStatus==='active'||bz.memberStatus==='pending'||bz.appStatus==='pending'){
+        body.innerHTML='<div class="mm-empty"><div class="ic">🏢</div><div class="msg">'+(bz.memberStatus==='active'?((bz.companyName||'회사')+' · CARO 비즈 이용 중'):'CARO 비즈 '+(bz.appStatus==='pending'?'신청 확인 중':'승인 대기 중'))+'</div>'+
+          '<button class="gob" onclick="if(window.caroBizOpen)caroBizOpen()">내 비즈 보기</button></div>';
+        return;
+      }
+      body.innerHTML='<div class="mm-empty"><div class="ic">💳</div><div class="msg">개인 멤버십은 출시 준비 중이에요.<br>회사에서 쓰신다면 월회비 없는 CARO 비즈를 이용해 보세요.</div>'+
         '<button class="gob" onclick="if(window.goTo)goTo(\'membership-screen\')">플랜 보러가기</button></div>';
       return;
     }
@@ -5685,7 +5700,7 @@
    · 개인/법인 토글, 잔여 숫자 숨김 → 매진 시 버튼 비활성화
 ═══════════════════════════════════════════════════════════ */
 (function(){ 'use strict';
-  var GOLD='#c8a96e', GOLDD='#a98a4e', RATE=6200;
+  var GOLD='#c3cbd6', GOLDD='#4f5661', RATE=7500;   /* ★[v110.97] 색상 원칙 — 골드·블랙은 CARO THE BLACK 전용, 나머지는 홈페이지 색(네이비 #191d24 · 실버 #c3cbd6) */
   /* 어드민이 채우면 됨: 'open' | 'full' */
   window.CARO_PLAN_CAPS = window.CARO_PLAN_CAPS || {LITE:'open', PLUS:'open', BIZ:'open'};
 
@@ -5714,13 +5729,13 @@
     '.msc-btns button.on{background:#18191c;color:#fff;border-color:#18191c;}',
     '.msc-btns button.on small{color:rgba(255,255,255,.7);}',
     '.msc-out{background:#f6f8fb;border-radius:12px;padding:13px 15px;font-size:.9rem;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;}',
-    '.msc-out .save{color:'+GOLDD+';font-weight:800;text-align:right;}',
+    '.msc-out .save{color:#2f8f6b;font-weight:800;text-align:right;}',
 
     '.mb-cards{padding:16px 16px 6px;display:flex;flex-direction:column;gap:14px;max-width:520px;margin:0 auto;}',
     '.mb-cards.personal .biz{display:none;} .mb-cards.corp .lite,.mb-cards.corp .plus{display:none;}',
     '.pcard{border-radius:22px;padding:20px;position:relative;overflow:hidden;border:1px solid rgba(200,208,218,.7);background:#fff;}',
-    '.pcard.plus{background:linear-gradient(160deg,#2f333a,#1d2026);border:none;color:#f2f4f7;}',
-    '.pcard.biz{background:linear-gradient(160deg,#16181d,#0b0c0f);border:none;color:#f2f4f7;}',
+    '.pcard.plus{background:linear-gradient(160deg,#272d37,#191d24);border:none;color:#f2f4f7;}',
+    '.pcard.biz{background:linear-gradient(160deg,#191d24,#12151a);border:none;color:#f2f4f7;}',
     '.pc-ribbon{position:absolute;top:15px;right:-34px;transform:rotate(38deg);background:'+GOLD+';color:#18191c;font-size:.62rem;font-weight:800;padding:4px 38px;letter-spacing:.08em;}',
     '.pc-top{display:flex;align-items:center;gap:12px;margin-bottom:4px;}',
     '.pc-ic{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;}',
@@ -5735,7 +5750,11 @@
     '.pc-bl .ck{flex:0 0 auto;width:16px;height:16px;margin-top:1px;color:'+GOLDD+';} .plus .pc-bl .ck,.biz .pc-bl .ck{color:'+GOLD+';}',
     '.pc-bl b{font-weight:700;} .plus .pc-bl b,.biz .pc-bl b{color:'+GOLD+';}',
     '.pc-join{width:100%;text-align:center;border:none;border-radius:13px;padding:14px;font-family:inherit;font-size:.9rem;font-weight:800;cursor:pointer;}',
-    '.lite .pc-join{background:#26282d;color:#fff;} .plus .pc-join,.biz .pc-join{background:'+GOLD+';color:#18191c;}',
+    '.lite .pc-join{background:#191d24;color:#fff;} .plus .pc-join,.biz .pc-join{background:#fff;color:#191d24;}',
+    '.pc-join.wait{background:#eceef2!important;color:#4f5661!important;}',
+    '.pc-more{display:block;text-align:center;margin-top:10px;font-size:.8rem;font-weight:700;color:rgba(255,255,255,.72);cursor:pointer;}',
+    '.pc-tag{display:inline-block;margin-left:6px;font-size:.62rem;font-weight:800;padding:3px 8px;border-radius:20px;background:rgba(195,203,214,.18);color:#c3cbd6;vertical-align:middle;}',
+    '.lite .pc-tag{background:#eceef2;color:#4f5661;}',
     '.pc-join.sold{background:#eef1f5!important;color:#a9adb5!important;cursor:not-allowed;}',
     '.pc-soldnote{text-align:center;font-size:.72rem;color:#888d98;margin-top:8px;} .plus .pc-soldnote,.biz .pc-soldnote{color:rgba(255,255,255,.55);}',
     /* 가입 결제 바텀시트 */
@@ -5753,7 +5772,7 @@
     '.mj-card.nocard{flex-direction:column;gap:11px;align-items:stretch;text-align:center;font-size:.88rem;color:#888d98;}',
     '.mj-addcard{background:#26282d;color:#fff;border:none;border-radius:11px;padding:12px;font-weight:700;font-family:inherit;cursor:pointer;}',
     '.mj-notice{font-size:.76rem;color:#888d98;line-height:1.6;margin-bottom:16px;}',
-    '.mj-pay{width:100%;border:none;border-radius:14px;padding:16px;font-family:inherit;font-size:.98rem;font-weight:800;background:'+GOLD+';color:#18191c;cursor:pointer;}',
+    '.mj-pay{width:100%;border:none;border-radius:14px;padding:16px;font-family:inherit;font-size:.98rem;font-weight:800;background:#191d24;color:#fff;cursor:pointer;}',
     '.mj-pay.disabled{background:#eef1f5;color:#a9adb5;cursor:not-allowed;}',
     /* 비즈 문의 시트 */
     '.mj-seclbl{font-size:.76rem;font-weight:800;color:#888d98;letter-spacing:.03em;margin:2px 2px 10px;}',
@@ -5791,7 +5810,7 @@
     var out=document.getElementById('planCalcOut');
     if(!btns||!out||btns.__caroV2) return; btns.__caroV2=true;
     function run(h){
-      var lite=RATE*h*0.20-8900, plus=RATE*h*0.40-14900;
+      var lite=RATE*h*0.07-4900, plus=RATE*Math.min(h,20)*0.12-14900;   /* ★[v110.97] 새 요금제 — 라이트 평일 5%·주말 10% / 플러스 평일 10%·주말 15%(월 20시간) */
       var best = plus>=lite ? {n:'CARO 플러스로',s:plus} : {n:'CARO 라이트로',s:lite};
       var save = best.s>=0
         ? '<span class="save">월 '+Math.round(best.s).toLocaleString()+'원 이득</span>'
@@ -5821,15 +5840,17 @@
         if(card) card.appendChild(n);
       } else {
         btn.classList.remove('sold'); btn.disabled=false;
-        btn.textContent = (pl==='BIZ' ? '가입 문의' : '가입하기');
+        var mOn=!!(window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.membership);
+        btn.textContent = (pl==='BIZ' ? ((window.CARO_BIZ&&window.CARO_BIZ.memberStatus==='active')?'내 비즈 보기':'비즈 가입 신청') : (mOn?'가입하기':'출시 알림 받기'));
+        btn.classList.toggle('wait', pl!=='BIZ' && !mOn);
       }
     });
   }
 
   /* 가입 결제 바텀시트 */
   var PLAN_INFO={
-    LITE:{name:'CARO 라이트',price:8900,bl:['주중(월~목) 20% 할인','심야(22~08시) 10% 할인']},
-    PLUS:{name:'CARO 플러스',price:14900,bl:['주중 40% 할인','심야 50% 할인 (주말 밤 포함)','주말 10% 쿠폰 월 1장','할인 적용 월 40시간까지']}
+    LITE:{name:'CARO 라이트',price:4900,bl:['평일 대여료 5% 할인','주말·공휴일 대여료 10% 할인']},
+    PLUS:{name:'CARO 플러스',price:14900,bl:['평일 대여료 10% 할인','주말·공휴일 대여료 15% 할인','할인 적용 월 20시간까지']}
   };
   var CARD_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><line x1="2.5" y1="9.5" x2="21.5" y2="9.5"/></svg>';
   var CHECK_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -5881,7 +5902,9 @@
     cards.addEventListener('click', function(e){
       var b=e.target.closest('.pc-join'); if(!b||b.disabled) return;
       var plan=b.getAttribute('data-plan');
-      if(plan==='BIZ'){ openBizSheet(); return; }
+      if(plan==='BIZ'){ if(typeof window.caroBizOpen==='function') window.caroBizOpen(); else openBizSheet(); return; }
+      /* ★[v110.97] 개인 멤버십은 결제(정기결제) 연동 전 — 가입·결제한 것처럼 보이지 않게 '준비 중'만 안내 */
+      if(!(window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.membership)){ toast('개인 멤버십은 출시 준비 중이에요. 출시되면 알림으로 알려 드릴게요.'); return; }
       openJoinSheet(plan);
     });
   }
@@ -7886,11 +7909,13 @@
   window.caroDurInfo=info;
   window.caroEstimate=function(car){
     var i=info(); if(!i||!car) return null;
-    var rate=Number(car.pricePerHour)||0;
+    var sd=null; try{ sd=new Date(document.getElementById('res-start').value); if(isNaN(sd.getTime())) sd=null; }catch(e){ sd=null; }
+    var rate=(sd && typeof window.caroRate==='function') ? (Number(window.caroRate(car, sd))||0) : (Number(car.pricePerHour)||0);   /* ★[v110.97] 서버처럼 '시작 시각'의 요금 */
     var insObj=window.selectedIns||((window.INSURANCE||[])[0])||{pricePerHour:0};
     var ins=Number(insObj.pricePerHour)||0, free=0;
-    try{ if(typeof window.caroFirstFreeAmt==='function') free=Number(window.caroFirstFreeAmt(car, i.hrs))||0; }catch(e){}
-    return { hrs:i.hrs, label:i.label, total:Math.max(0,(rate+ins)*i.hrs-free), free:free };
+    var bh=(typeof window.caroBillHours==='function')?window.caroBillHours(i.hrs):i.hrs;   /* ★[v110.97] 24시간마다 최대 10시간분 */
+    try{ if(typeof window.caroFirstFreeAmt==='function' && Number(window.caroFirstFreeAmt(car, i.hrs))>0) free=Math.round(rate*Math.min(1,i.hrs)); }catch(e){}
+    return { hrs:i.hrs, bh:bh, label:i.label, total:Math.max(0,(rate+ins)*bh-free), free:free };
   };
   window.caroCarTotalHtml=function(car){
     var x=window.caroEstimate(car); if(!x) return '';
@@ -7909,7 +7934,8 @@
     var el=document.getElementById('ctb-dur');
     if(!el){ el=document.createElement('div'); el.id='ctb-dur'; el.className='ctb-dur'; bar.parentNode.insertBefore(el, bar.nextSibling); last=null; }
     if(key===last) return; last=key;
-    el.textContent=i?('이용 '+i.label+(i.exact?'':' · 요금은 '+i.hrs+'시간')):'';
+    var bh=(i && typeof window.caroBillHours==='function')?window.caroBillHours(i.hrs):(i?i.hrs:0);
+    el.textContent=i?('이용 '+i.label+((i.exact && bh===i.hrs)?'':' · 요금은 '+bh+'시간'+(bh<i.hrs?' (하루 최대 10시간)':''))):'';
     el.style.display=i?'':'none';
   }
   window.caroPaintDuration=paint;

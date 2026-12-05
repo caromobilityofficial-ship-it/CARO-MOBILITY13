@@ -477,6 +477,7 @@
     <button class="tab" data-tab="chat">상담 통계</button>
     <button class="tab" data-tab="debt">미납·정지</button>
     <button class="tab" data-tab="members">회원</button>
+    <button class="tab" data-tab="biz">비즈</button>
     <button class="tab" data-tab="set">설정</button>
   </div>
   <!-- ===================== TAB: DASHBOARD ===================== -->
@@ -684,6 +685,10 @@
   </section>
   <section id="tab-members" class="hide">
     <div id="membersRoot"></div>
+  </section>
+  <!-- ★[v110.97] CARO 비즈 신청 승인 · 회사 목록 (admin-biz.js) -->
+  <section id="tab-biz" class="hide">
+    <div id="bizRoot"></div>
   </section>
   <section id="tab-set" class="hide">
     <div class="grid" style="grid-template-columns:1fr 1fr">
@@ -1489,7 +1494,7 @@
   window.delNotice=window.delNotice||function(){};
   // ── ★[v108] 권한별 화면 노출 ──
   //   최고관리자·전체권한 = 모든 탭.  단일 권한 = 해당 탭만.  (admin_accounts.perms: control/resv/cars/pricing/notices, 옛 ops = 네 권한 전부)
-  var TAB_PERM={ dash:null, price:['pricing','cars'], resv:['resv'], notice:['notices'], chat:['resv'], debt:['resv'], members:['resv'], inbox:['resv'], black:['cars','pricing'], monthly:['cars','pricing'], set:['__super'] };
+  var TAB_PERM={ dash:null, price:['pricing','cars'], resv:['resv'], notice:['notices'], chat:['resv'], debt:['resv'], members:['resv'], biz:['resv'], inbox:['resv'], black:['cars','pricing'], monthly:['cars','pricing'], set:['__super'] };
   window.caroPerms = window.caroPerms || { super:false, ready:false };
   window.caroCan=function(p){ var P=window.caroPerms||{}; if(P.super) return true; if(p==='__super') return false; if(P[p]===true) return true; return p!=='control' && P.ops===true; };
   window.caroCanAny=function(a){ return !a || a.some(function(p){ return window.caroCan(p); }); };
@@ -1519,7 +1524,7 @@
       if(t.style.display==='none') return;   /* ★[v108] 권한 없는 탭은 열리지 않는다 */
       document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});
       t.classList.add('active');
-      ['dash','price','resv','notice','chat','debt','members','set','black','monthly','inbox'].forEach(function(id){
+      ['dash','price','resv','notice','chat','debt','members','biz','set','black','monthly','inbox'].forEach(function(id){
         var el=document.getElementById('tab-'+id); if(el) el.classList.toggle('hide', id!==t.dataset.tab);
       });
       if(t.dataset.tab==='dash'){ resizeChart(); setTimeout(function(){ caroMapResize(); },60); }
@@ -1527,6 +1532,7 @@
       if(t.dataset.tab==='chat' && window.renderSupportStats) window.renderSupportStats();
       if(t.dataset.tab==='debt' && window.renderDebtAdmin) window.renderDebtAdmin();
       if(t.dataset.tab==='members' && window.renderMembers) window.renderMembers();
+      if(t.dataset.tab==='biz' && window.renderBizAdmin) window.renderBizAdmin();
     });
   });
   // ── toast ──
@@ -2089,7 +2095,8 @@
 <script src="admin-debt.js?v=3"></script>
 <script src="admin-members.js?v=1"></script>
 <script src="admin-charges.js?v=2"></script>
-<script src="admin-pricing.js?v=9"></script>
+<script src="admin-pricing.js?v=10"></script>
+<script src="admin-biz.js?v=1"></script>   <!-- ★[v110.97] 비즈 탭 : 신청 승인 · 회사 목록 -->
 <script src="admin-board.js?v=1"></script>   <!-- ★[v110.45] 설정 > 현황판 기기 : 연결 코드 만들기 · 연결 끊기 -->
 <script src="caro-carphoto.js?v=2"></script>   <!-- ★[v110.94] 차량 사진 [사진 올리기] · ★[v110.95] 규격 16:9 자동 맞춤 · 위치 조정 · 같은 차종 사진 · 예약 화면 사진도 바꿈 -->
 <script src="lib/qrcode/qrcode.js"></script>
