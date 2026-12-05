@@ -853,7 +853,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.91';
+var CARO_PAGE_VER='110.93';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -921,6 +921,14 @@ function onDateChange(){ var di=$('logDate'); if(di&&di.value){ selDate=di.value
 function shiftDate(delta){ var b=dayBounds(selDate); var d=new Date(b[0]); d.setDate(d.getDate()+delta);
   selDate=d.getFullYear()+'-'+_pad(d.getMonth()+1)+'-'+_pad(d.getDate()); syncDateInput(); subLogs(); }
 function goToday(){ selDate=todayStr(); syncDateInput(); subLogs(); }
+/* ★[v110.93] 관제를 켜 둔 채 자정이 지나면 '오늘' 을 보던 화면을 새 날로 넘긴다.
+   예전엔 날짜가 어제로 남아 새 날의 경로 · 사건이 안 붙고, 1초 실시간 표식도 '지난 날짜를 보는 중' 으로 여겨 멈췄다(다른 차를 골라도 그대로).
+   지난 날짜를 일부러 보고 있으면 그대로 둔다. '금일 경보' 도 0 부터 다시 센다 */
+var DAY_NOW=todayStr();
+setInterval(function(){ var t=todayStr(); if(t===DAY_NOW) return; var was=DAY_NOW; DAY_NOW=t;
+  alertsToday=0;
+  if(selDate===was){ selDate=t; try{ syncDateInput(); subLogs(); }catch(e){} }
+  try{ render(); }catch(e){} },20000);
 var $=function(id){return document.getElementById(id);};
 
 /* ── 시계 (텍스트만 갱신: 부하 0) ── */
@@ -1407,7 +1415,7 @@ function render(){
     var sub=function(id,t){ var e=$(id); if(e) e.textContent=t||'\u00a0'; };
     sub('lv-moves', ms_?(ms_[2]+(mstDur(v)?(' · '+mstDur(v)):'')):(v.lastSeen?(ago(v.lastSeen)+' 수신'):'')); if(!(GL.timer&&GL.pos&&GL.dev===devOf()&&GL.lagS>=10)) sub('lv-spds', (typeof v.heading==='number')?('방위 '+Math.round(v.heading)+'°'):'');   /* ★[v110.41] 마커 재생 중 '통신 지연' 을 적고 있으면 덮어쓰지 않는다 */
     sub('lv-sats', v.gsrc==='wifi'?('와이파이 ±'+Math.round(v.wfAcc||30)+' m'):v.gaHeld?('실내 — 선 자리 고정'+((typeof v.posAcc==='number'&&v.posAcc>0)?(' ±'+accTxt(v.posAcc)+' m'):'')):v.gWeak?'신호 약함(실내)':((typeof v.posAcc==='number'&&v.posAcc>0)?('위치 ±'+accTxt(v.posAcc)+' m'):'')); sub('lv-srcs', v.gpsLive?'실시간':((typeof v.lat==='number')?'마지막 위치':''));
-    sub('lv-bats', ((typeof v.vbat==='number')?(v.vbat<5?'측정 안 됨':(v.vbat<11.6?'방전 주의':(v.vbat>13.2?'충전 중':'정상'))):'')); sub('lv-accs', (typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>0)?('끈 지 '+(v.accOffSec<3600?Math.floor(v.accOffSec/60)+'분':Math.floor(v.accOffSec/3600)+'시간')):'');
+    sub('lv-bats', ((typeof v.vbat==='number')?(v.vbat<5?'측정 안 됨':(v.prot?'보호 잠 · 충전 필요':(v.vbat<11.6?'방전 주의':(v.vbat>13.2?'충전 중':(v.lowbat?'낮음':'정상'))))):''));   /* ★[v110.93] 보호 잠인데 '정상' 으로 보이던 것 · FW80 낮음 문턱(batLow) 아래면 '낮음' */ sub('lv-accs', (typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>0)?('끈 지 '+(v.accOffSec<3600?Math.floor(v.accOffSec/60)+'분':Math.floor(v.accOffSec/3600)+'시간')):'');
     if(v.ctx){
       if(v.ctx==='park'){ sub('lv-flrs','주차장'+(v.lift?' · 승강기':'')+(typeof v.floorConf==='number'?' · 신뢰 '+v.floorConf+'%':'')); $('lv-flr').textContent=floorStr(v.floor); }
       else if(v.ctx==='cand'&&typeof v.alt==='number'&&Math.abs(v.alt)>=0.5){ $('lv-flr').textContent=(v.alt<0?'↓ ':'↑ ')+Math.abs(v.alt).toFixed(1)+'m'; sub('lv-flrs',(v.alt<0?'내려가는 중':'올라가는 중')+' · 층 확인 중'); }   /* ★[v110.69] 주차장으로 확정되기 전(처음 몇 초)에도 깊이를 1초마다 보여 준다 */
@@ -1421,14 +1429,14 @@ function render(){
     else { $('lv-altk').textContent='고도'; sub('lv-alts',''); }
     $('lv-sat').textContent=(v.sats!=null)?v.sats+'개':'—';
     var src=$('lv-src');
-    if(v.gsrc==='dr'){ src.textContent=(v.ctx==='park'||v.ctx==='cand')?'추측항법(주차장)':'추측항법(터널)'; src.className='v use'; }
+    if(v.gsrc==='dr'&&(v.ctx==='park'||v.ctx==='cand'||v.ctx==='tunnel')){ src.textContent=(v.ctx==='tunnel')?'추측항법(터널)':'추측항법(주차장)'; src.className='v use'; }   /* ★[v110.93] */
     else if(!v.gpsLive && typeof v.lat==='number'){ src.textContent='GPS 끊김'; src.className='v bad'; }
     else if(v.gsrc==='dr'){ src.textContent='추측항법'; src.className='v use'; }
     else if(v.gsrc==='wifi'){ src.textContent='와이파이'; src.className='v use'; }
     else if(v.sats>=4||v.gsrc==='gnss'||v.gsrc==='gnss+dr'){ src.textContent='GPS'; src.className='v gold'; }
     else { src.textContent='—'; src.className='v'; }
     /* [v9] 배터리·시동 */
-    var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':(v.vbat<11.6?'bad':(v.vbat>13.2?'ok':''))):''); }
+    var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':((v.prot||v.vbat<11.6)?'bad':(v.vbat>13.2?'ok':''))):''); }
     /* ★[v110.90] 연료 · 주행거리 칸 — 엔진이 도는 동안은 실시간(5초마다 읽음) : 연료 % 소수 1자리 · 지금 소비 L/h · 이번 시동 거리 · 쓴 연료 · 연비 */
     (function(){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40, run=v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60;
       var age=(typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'):'';
@@ -1507,7 +1515,7 @@ function renderDiag(v){
   ];
   /* [v9 단말] 전원·입력·신호 */
   if(typeof v.vbat==='number'){
-    rows.push(['차량 배터리', '<span class="'+(v.vbat<5?'':(v.vbat<11.6?'r':'g'))+'">'+v.vbat.toFixed(2)+' V'+(v.vbat<5?' · 측정 안 됨 (기기의 전압선 연결 확인)':(v.vbat<11.6?' · 방전 주의':''))+'</span>']);
+    rows.push(['차량 배터리', '<span class="'+(v.vbat<5?'':((v.prot||v.vbat<11.6)?'r':'g'))+'">'+v.vbat.toFixed(2)+' V'+(v.vbat<5?' · 측정 안 됨 (기기의 전압선 연결 확인)':(v.prot?' · 배터리 보호 잠 (충전 필요)':(v.vbat<11.6?' · 방전 주의':'')))+'</span>']);
     rows.push(['시동(ACC)', v.acc?'<span class="g">ON</span>':'<span class="gd">OFF</span>']);
     /* ★[v110.83] 차량 CAN(진단기 단자)으로 읽은 연료량 · 계기판 주행거리 — 펌웨어 v9.9-76 · 기기에서 can obdon 을 켠 차만 보인다 */
     if(typeof v.fuel==='number') rows.push(['연료', '<span class="'+(v.fuel<=40?'y':'g')+'">'+Math.round(v.fuel)+' %</span>'+(v.fuel<=40?' · 반납 연료 요금 기준(40% 이하)':'')+'<span class="gd">'+(typeof v.obdAge==='number'?(' · '+(v.obdAge<60?v.obdAge+'초':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분':Math.floor(v.obdAge/3600)+'시간'))+' 전 읽음'+(v.obdAge>=120?' (시동 끈 뒤 마지막 값)':'')):'')+'</span>']);
@@ -1850,6 +1858,7 @@ function attnOf(v){
   if(r&&r.live==='반납지연') a.push({s:2,i:'clock',t:'반납 지연',d:piiName(r.user)+(v.moving?' · 주행 중':'')+' · 차량을 눌러 진단에서 연락처 확인'});
   if(typeof v.vbat==='number'&&v.vbat<5) a.push({s:1,i:'batt',t:'배터리 전압이 측정되지 않음',d:v.vbat.toFixed(1)+' V 로 읽힘 · 기기의 전압선 연결을 확인하세요'});
   if(vbOk(v)&&v.vbat<11.6) a.push({s:2,i:'batt',t:'배터리 '+v.vbat.toFixed(1)+' V',d:'방전 주의'+((typeof v.accOffSec==='number'&&!v.acc&&v.accOffSec>=3600)?(' · 시동 끈 지 '+durStr(v.accOffSec)):'')});
+  if(v.prot) a.push({s:2,i:'batt',t:'배터리 보호 잠'+(vbOk(v)?(' · '+v.vbat.toFixed(1)+' V'):''),d:protWhen_(v)+' — 깨어 있는 2분 동안만 명령을 받습니다'});   /* ★[v110.93] FW80 보호 잠이 이 목록에 없었다 */
   if(v.online&&v.doorOpen&&!v.acc&&!r&&!sm) a.push({s:2,i:'door',t:'예약 없이 문 열림',d:''});
   if(v.over) a.push({s:2,i:'warn',t:'과속',d:(typeof v.speed==='number')?(Math.round(v.speed)+' km/h'):''});
   if(v.immobSaveFail) a.push({s:2,i:'power',t:'시동 차단 상태 저장 실패',d:'재부팅되면 차단이 풀립니다'});
@@ -1902,7 +1911,7 @@ function topDraw(){
     if(v.impact) T('bad','충격'); if(v.over) T('warn','과속');
     if(v.inPark&&v.online) T('gd','주차장 '+floorStr(v.floor));
     if(v.immob) T('use','시동 차단'); if(v.doorOpen&&!v.acc) T('warn','문 열림');
-    if(vbOk(v)&&v.vbat<11.6) T('bad','저전압'); else if(typeof v.vbat==='number'&&v.vbat<5) T('','전압 미측정');
+    if(v.prot) T('bad','보호 잠'); else if(vbOk(v)&&v.vbat<11.6) T('bad','저전압'); else if(typeof v.vbat==='number'&&v.vbat<5) T('','전압 미측정');
     if(smoveOf(v)) T('gd',MOVE_NM[v.smove.mode]+' 이동');
     if(r) T(r.live==='반납지연'?'warn':'gd',r.live+' · '+piiName(r.user));
     h+='<div class="vcard'+(v.id===selId?' sel':'')+'" data-id="'+esc(v.id)+'"><span class="vdot '+st+'"></span>'
@@ -1936,7 +1945,7 @@ function healthDraw(v){ var el=$('hstat'), sm=$('hsum'); if(!el) return;
   I.push(['위치',pos[0],pos[1]]);
   var sb=[]; if(typeof v.heading!=='number'||(v.hasDiag&&!v.imuOk)) sb.push('자이로'); if(typeof v.alt!=='number'||(v.hasDiag&&!v.envOk)) sb.push('기압계');
   I.push(['센서', sb.length?'r':'g', sb.length?(sb.join(' · ')+' 응답 없음'):'충격 · 기압 정상']);
-  I.push(['전원', (typeof v.vbat!=='number'||v.vbat<5)?'':(v.vbat<11.6?'r':'g'), (typeof v.vbat==='number')?(v.vbat.toFixed(1)+' V'+(v.vbat<5?' · 측정 안 됨':(v.vbat<11.6?' · 방전 주의':''))):'—']);
+  I.push(['전원', (typeof v.vbat!=='number'||v.vbat<5)?'':((v.prot||v.vbat<11.6)?'r':'g'), (typeof v.vbat==='number')?(v.vbat.toFixed(1)+' V'+(v.vbat<5?' · 측정 안 됨':(v.prot?' · 보호 잠':(v.vbat<11.6?' · 방전 주의':'')))):'—']);
   I.push(['펌웨어', v.repMin?'y':(v.fw?'g':''), (v.fw||'—')+(v.repMin?' · 보고 일부 거부':'')]);
   var bad=[]; if(v.hasDiag){ if(!v.wdt) bad.push('감시타이머 미등록'); if(!v.tlsVerify) bad.push('서버 인증서 미검증'); if(!v.nvs) bad.push('저장장치 이상'); if(v.immobSaveFail) bad.push('차단 상태 저장 실패'); }
   var up=(typeof v.uptime==='number'&&v.uptime>0&&v.uptime<600);
@@ -2257,6 +2266,7 @@ var CMD_BUSY={};
 function sendCmd(type,extra){
   var db=window.FB_DB, FN=window.FB_FN, dev=devOf();
   if(!dev){ toast('이 차량은 IoT 기기 미연결'); return; }
+  try{ var pv_=FLEET.find(function(x){ return IDMAP[x.id]===dev; }); if(pv_&&fw80_(pv_)&&protAsleep_(pv_)) return; }catch(e){}   /* ★[v110.93] 배터리 보호 잠 중 : 명령이 닿지 않는다(깨면 오래된 명령이라 버림) — 예전엔 100초 뒤 '통신 확인' 으로 잘못 안내 */
   if(CMD_BUSY[dev+type]){ toast('같은 명령이 아직 진행 중입니다 — 기기 응답을 기다려 주세요'); return; }
   CMD_BUSY[dev+type]=true;
   var who=(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.email)||'admin';
@@ -2424,13 +2434,28 @@ function toMs(t){ try{ if(!t) return 0; if(t.toDate) return t.toDate().getTime()
 function resvStatus(r){ var now=Date.now(); if(r.cancelled||r.returned) return null;
   var raw=(''+(r.status||'')).toLowerCase(); if(/취소|cancel|반납|returned|complete/.test(raw)) return null;
   if(r.eMs&&now>r.eMs) return (now-r.eMs<=30*86400000)?'반납지연':null;   /* ★[23차] 미반납은 30일까지 계속 '반납지연'으로 추적(예전엔 2일 뒤 사라져 '예약 없이 이동' 오경보) */ if(r.sMs&&r.eMs&&now>=r.sMs&&now<=r.eMs) return '대여중'; if(r.sMs&&r.sMs-now<3600000&&r.sMs>now) return '곧 시작'; return null; }
+/* ★[v110.93] 예약 상태는 시간이 지나면 바뀐다 (대여중 → 반납지연, 1시간 넘게 남은 예약 → 곧 시작 → 대여중).
+   예전엔 예약 문서가 바뀔 때만 계산해서, 그 사이 아무 예약도 안 바뀌면 끝난 예약이 계속 '대여중'(반납 지연 경보 없음),
+   시작된 예약은 '예약 없음'(손님이 타면 '예약 없이 주행 · 거점 밖 · 문 열림' 오경보)으로 남았다.
+   → 받은 예약을 들고 있다가 30초마다 다시 계산한다 (취소 · 반납 · 끝난 지 31일 넘은 것은 들고 있지 않는다) */
+var RESV_ALL=[];
 function applyResvSnap(s){
-  RESV={};
+  var all=[], old=Date.now()-31*86400000;
   s.forEach(function(doc){ var d=doc.data()||{}; var cid=(d.car&&typeof d.car==='object'&&d.car.id!=null)?d.car.id:(d.carId!=null?d.carId:d.carNo);
     if(cid==null) return; var r={no:doc.id,user:d.userName||d.name||(d.userEmail?(''+d.userEmail).split('@')[0]:'-'),phone:d.userPhone||d.phone||'',sMs:toMs(d.startAt||d.startTime||d.start),eMs:toMs(d.endAt||d.endTime||d.end),status:d.status,cancelled:d.cancelled,returned:d.returned};
-    var st=resvStatus(r); if(!st) return; r.live=st; var k=String(cid); if(!RESV[k]||r.eMs>RESV[k].eMs) RESV[k]=r; });
+    if(r.cancelled||r.returned||(r.eMs&&r.eMs<old)) return;
+    all.push({k:String(cid),r:r}); });
+  RESV_ALL=all; resvCalc();
   render();
 }
+/* ★[v110.93] 한 차에 예약이 여럿이면 지금 것(대여중 · 반납지연)이 다음 것(곧 시작)보다 먼저.
+   예전엔 끝나는 때가 늦은 쪽을 골라, 다음 손님 예약 1시간 전부터 지금 손님의 대여 · 반납 지연이 가려졌다
+   (반납 지연 경보 없음 · 대여 중인데 정비 이동 단추가 눌림). 같은 급이면 예전처럼 끝나는 때가 늦은 쪽 (현황판과 같은 규칙) */
+function resvRank(r){ return (r.live==='대여중'||r.live==='반납지연')?2:1; }
+function resvCalc(){ var M={};
+  RESV_ALL.forEach(function(x){ var r=x.r, st=resvStatus(r); if(!st) return; r.live=st; var c=M[x.k];
+    if(!c||resvRank(r)>resvRank(c)||(resvRank(r)===resvRank(c)&&r.eMs>c.eMs)) M[x.k]=r; });
+  RESV=M; }
 function resvOf(v){ return RESV[String(v.docId)]||null; }
 /* ═══════════ [v9.2] 경보: 배터리·오프라인·거점이탈·미예약 이동·반납지연 ═══════════ */
 var alertState={};
@@ -2441,14 +2466,17 @@ function alertOnce(key,ok,msg,sound){ var was=alertState[key]||false; if(ok&&!wa
 function startFS(){
   var db=window.FB_DB, FN=window.FB_FN;
   function applyCars(s,grade){
+    var seen={}, lost=false;
     s.forEach(function(doc){
-      var d=doc.data()||{}, id=grade+'-'+doc.id;
+      var d=doc.data()||{}, id=grade+'-'+doc.id; seen[id]=1;
       var v=FLEET.find(function(x){return x.id===id;});
       if(!v){ v={id:id,col:grade==='B'?'bl_cars':'cars',docId:doc.id}; FLEET.push(v); }
       v.name=d.name||d.model||doc.id; v.plate=d.plate||d.number||'';
       v.smove=(d.staffMove&&typeof d.staffMove==='object'&&d.staffMove.mode)?{mode:String(d.staffMove.mode),atMs:Number(d.staffMove.atMs)||0}:null;   /* ★[v110.46] 직원 이동(정비 · 청소) 표시 */
     });
-    remap(); render();
+    /* ★[v110.93] 운영 관리에서 지운 차는 목록에서도 뺀다 (예전엔 새로고침 전까지 남았다) */
+    for(var i=FLEET.length-1;i>=0;i--){ var x=FLEET[i]; if(x.id.charAt(0)===grade&&!seen[x.id]){ FLEET.splice(i,1); if(selId===x.id){ selId=null; lost=true; } } }
+    remap(); if(lost&&!selId){ try{ subLogs(); }catch(e){} } render();
   }
   FN.onSnapshot(FN.collection(db,'cars'),function(s){applyCars(s,'N');},function(e){console.warn(e);});
   FN.onSnapshot(FN.collection(db,'bl_cars'),function(s){applyCars(s,'B');},function(e){console.warn(e);});
@@ -2537,6 +2565,7 @@ function checkAlerts(){
     var r=resvOf(v);
     alertOnce('bat-'+v.id, vbOk(v)&&v.vbat<11.6, ''+v.name+' 배터리 '+(v.vbat||0).toFixed(1)+'V — 방전 위험');
     alertOnce('idle-'+v.id, typeof v.accOffSec==='number'&&v.accOffSec>3*86400, ''+v.name+' 3일 이상 시동 안 걸림 — 배터리 확인', false);
+    alertOnce('prot-'+v.id, !!v.prot, ''+v.name+' 배터리 보호 잠 — 방전을 막으려고 기기가 잠듦 · 충전 필요'+(vbOk(v)?(' ('+v.vbat.toFixed(1)+'V)'):''));   /* ★[v110.93] */
     alertOnce('cut-'+v.id, !!v.cut, ''+v.name+' 단말 신호 끊김 — 전원 · 배선 확인 (마지막 신호 '+(v.cut?hms(v.cut.since,true):'')+')');   /* ★[v110.58] 바로 알림 */
     alertOnce('off-'+v.id, !v.cut && !!(v.lastSeen&&!v.online&&(Date.now()-v.lastSeen.getTime()>10*60000)&&(Date.now()-v.lastSeen.getTime()<7*86400000)), ''+v.name+' 단말 10분 이상 무응답 (마지막 위치 유지)');
     if(typeof v.lat==='number'&&v.gpsLive){ var ns=nearestStation(v.lat,v.lng); v.station=ns; var outside=ns&&ns.d>ns.s.radiusM;
@@ -3340,7 +3369,7 @@ function waitAuth(n){
       try{ mapInit(); }catch(e){ console.warn('[지도] 초기화 실패 — 나머지 기능은 계속합니다:', e); }
       try{ startFS(); }catch(e){ console.error('[관제] 실시간 구독 시작 실패:', e); }
       /* ★[v108] 단말 보고가 끊겨도 30초마다 온라인/오프라인·경보를 다시 계산 (예전엔 다른 단말이 보고해야만 갱신됐다) */
-      setInterval(function(){ try{ remap(); checkAlerts(); render(); }catch(e){} }, 30000); }
+      setInterval(function(){ try{ resvCalc(); }catch(e){} try{ remap(); checkAlerts(); render(); }catch(e){} }, 30000); }   /* ★[v110.93] 예약 상태도 30초마다 */
     /* 기본 탭: 관제 권한 있으면 실시간 관제, 없으면(운영팀) 운영 관리 */
     switchView(canCtrl?'live':'ops');
   }
