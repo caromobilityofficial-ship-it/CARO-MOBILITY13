@@ -1224,7 +1224,7 @@ function caroSaveLicense(lic){
   if(!lic) return Promise.resolve(false);
   var uid=userInfo.uid||(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.uid)||'';
   if(!fbReady()||!uid) return Promise.resolve(false);
-  window.__caroLicErr='';
+  window.__caroLicErr=''; window.__caroLicDup=false;
   if(lic.secure) return Promise.resolve(true);   /* 이미 서버에 암호화돼 있는 면허(가린 값) — 다시 보낼 것 없음 */
   /* ★[v109] 면허번호는 서버(saveLicense)로만 보낸다 — 서버가 암호화(AES-256)해 저장하고 가린 값만 돌려준다.
      다른 면허로 바꾸는 경우 서버가 '재인증 필요' 를 돌려주면 비밀번호를 다시 묻고 한 번 더 보낸다 */
@@ -1237,7 +1237,9 @@ function caroSaveLicense(lic){
       console.log('✅ 면허 서버 암호화 저장 uid='+uid);
       caroApplyLicenseLocal(got); return true;
     })
-    .catch(function(e){ var m=(e&&e.message)||''; window.__caroLicErr=(/already-exists/.test((e&&e.code)||'')?'이미 다른 계정에 등록된 면허입니다':(m||(e&&e.code)||String(e))); console.error('🔴 면허 저장 실패:',e&&e.code||e); return false; });
+    .catch(function(e){ var m=(e&&e.message)||''; var dup=/already-exists/.test((e&&e.code)||'');
+      window.__caroLicDup=dup;   /* ★[v110.96] 중복 면허는 서버 안내를 그대로 보여 준다 (같은 사람 다른 계정이면 서버가 옮겨 주므로 여기 오는 건 다른 사람 면허) */
+      window.__caroLicErr=dup?(m||'이 운전면허는 다른 회원 계정에 등록돼 있어요. 고객센터로 문의해 주세요.'):(m||(e&&e.code)||String(e)); console.error('🔴 면허 저장 실패:',e&&e.code||e); return false; });
 }
 window.caroNormLicense=caroNormLicense; window.caroApplyLicenseLocal=caroApplyLicenseLocal; window.caroSaveLicense=caroSaveLicense;
 
@@ -1650,7 +1652,7 @@ function handleSignup(){
             signupLic=(r&&r.license)?caroNormLicense(r.license,{name:name,birth:birth}):null;
           }).catch(function(e){
             signupLic=null; console.warn('면허 저장 실패', e&&e.code);
-            setTimeout(function(){ showToast(/already-exists/.test((e&&e.code)||'')?'이 운전면허는 이미 다른 계정에 등록돼 있어요. 고객센터로 문의해 주세요.':'면허 저장에 실패했어요. 내 정보 → 운전면허에서 다시 등록해 주세요.'); },1500);
+            setTimeout(function(){ showToast(/already-exists/.test((e&&e.code)||'')?((e&&e.message)||'이 운전면허는 다른 회원 계정에 등록돼 있어요. 고객센터로 문의해 주세요.'):'면허 저장에 실패했어요. 내 정보 → 운전면허에서 다시 등록해 주세요.'); },1500);
           });
         });
       })
@@ -4713,8 +4715,11 @@ function renderBLCars(){
   var list=document.getElementById('bl-car-list'); if(!list) return;
   list.innerHTML='';
   BL_CARS.forEach(function(car){
-    var carName=currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name;
+    var _E=window.caroEsc||function(v){return String(v==null?'':v);};
+    /* ★[v110.96] 운영 관리에서 등록한 블랙 차는 options · area · fuel · nameen 이 없어 car.options.replace 에서 멈추고 목록이 통째로 안 그려졌다 */
+    var carName=_E((currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name)||car.name||'');
     var fuelIcon=car.fuel==='전기'?'⚡':'⛽';
+    car=Object.assign({}, car, { options:_E(car.options||''), area:_E(car.area||car.place||car.zone||''), fuel:_E(car.fuel||'') });
     var div=document.createElement('div'); div.className='bl-car-card';
     div.innerHTML=
       '<img class="bl-car-img" src="'+car.img+'" alt="'+carName+'"/>'+
@@ -4873,23 +4878,43 @@ function closeAddCard(e){
   if(e&&e.target!==document.getElementById('add-card-modal')) return;
   closeModal('add-card-modal');
 }
+/* ★[v110.96] 카드 목록을 한 곳으로 — 예전엔 '결제수단 추가'(이 창)는 savedCards(기기에만), 결제 시트는 caro_apd_cards,
+   서버 저장은 caro_apd_cards 만 봐서, 지갑에서 등록한 카드는 서버에 안 올라가 앱을 다시 깔면 사라졌다.
+   이제 등록 · 삭제 모두 caro_apd_cards + savedCards 를 같은 목록으로 두고 바로 서버(users.cards)에 저장한다. */
+function caroCardsAll(){
+  var a=[]; try{ a=JSON.parse(localStorage.getItem('caro_apd_cards')||'[]')||[]; }catch(e){ a=[]; }
+  if(!a.length && Array.isArray(savedCards) && savedCards.length) a=savedCards.slice();
+  return a;
+}
+function caroCardsSet(list){
+  try{ localStorage.setItem('caro_apd_cards', JSON.stringify(list)); }catch(e){}
+  try{ savedCards.length=0; Array.prototype.push.apply(savedCards, list); }catch(e){ savedCards=list.slice(); }
+  try{ if(typeof window.caroSaveCardsNow==='function') window.caroSaveCardsNow(list); }catch(e){}
+  try{ saveUserData(); }catch(e){}
+  try{ renderSavedCards(); }catch(e){}
+  try{ if(typeof window.renderPICardList==='function') window.renderPICardList(); }catch(e){}
+  try{ if(typeof window.renderPaymentInfoScreen==='function') window.renderPaymentInfoScreen(); }catch(e){}
+}
+window.caroCardsAll=caroCardsAll; window.caroCardsSet=caroCardsSet;
 function saveCard(){
   var num=val('ac-num'), exp=val('ac-exp'), cvc=val('ac-cvc'), alias=val('ac-name');
   if(!num||!caroCardOk(num)){ showToast('카드 번호를 올바르게 입력해 주세요. (일반 16자리 / AMEX 15자리)'); return; }
   if(!exp){ showToast('유효기간을 입력해 주세요.'); return; }
   if(!cvc||cvc.length<3){ showToast('CVC를 입력해 주세요.'); return; }
   var last4=num.replace(/\s/g,'').slice(-4);
-  savedCards.push({last4:last4,exp:exp,alias:alias||'카드'});
+  var list=caroCardsAll();
+  if(list.some(function(c){ return String(c.last4)===last4 && String(c.exp||'')===String(exp); })){ showToast('이미 등록된 카드입니다.'); return; }
+  list.push({ id:Date.now(), bank:'카드', last4:last4, exp:exp, alias:alias||('카드 ****'+last4), isDefault:!list.length });
   ['ac-num','ac-exp','ac-cvc','ac-name'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });
   closeModal('add-card-modal');
-  renderSavedCards();
-  saveUserData();
+  caroCardsSet(list);
   showToast('카드가 등록되었습니다 💳');
 }
 function deleteCard(idx){
-  savedCards.splice(idx,1);
-  renderSavedCards();
-  saveUserData();
+  var c=savedCards[idx]; if(!c) return;
+  var list=caroCardsAll().filter(function(x){ return !((c.id!=null && String(x.id)===String(c.id)) || (c.id==null && String(x.last4)===String(c.last4) && String(x.exp||'')===String(c.exp||''))); });
+  if(list.length && !list.some(function(x){ return x.isDefault; })) list[0].isDefault=true;
+  caroCardsSet(list);
   showToast('카드가 삭제되었습니다.');
 }
 
@@ -5555,6 +5580,7 @@ function saveLicenseFromPI(){
   if(!fbReady()||!userInfo.uid){ showToast('로그인 상태를 확인할 수 없어 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'); return; }
   caroSaveLicense(lic).then(function(ok){
     if(ok){ showToast('운전면허가 저장되었습니다 ✅'); try{ renderPaymentInfoScreen(); }catch(e){} }
+    else if(window.__caroLicDup) showToast(window.__caroLicErr);   /* ★[v110.96] 다른 사람 면허 — 네트워크 안내 대신 서버 안내 */
     else showToast('면허 저장에 실패했어요. 네트워크를 확인한 뒤 다시 시도해 주세요.'+(window.__caroLicErr?' ('+window.__caroLicErr+')':''));
   });
 }
@@ -8937,7 +8963,7 @@ window.devUploadAllCars=function(){
       const num = phoneIn.value;
       const formatted = num.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3');
       /* ★[23차] 본인인증(PASS/SMS) 연동 전까지 번호 변경은 고객센터에서 처리 — 인증 없이 바꾼 척하지 않는다 */
-      result.innerHTML = '<div class="apd-result">휴대폰 번호 변경은 본인인증이 필요해 현재 고객센터(' + CARO_CS_PHONE + ')에서 처리해 드립니다.<br>요청하신 번호: ' + formatted + '</div>';
+      result.innerHTML = '<div class="apd-result">휴대폰 번호 변경은 본인인증이 필요해 현재 고객센터(' + ((window.CARO_CONFIG&&window.CARO_CONFIG.supportPhone)||'010-6872-9807') + ')에서 처리해 드립니다.<br>요청하신 번호: ' + formatted + '</div>';
       toast('고객센터로 번호 변경을 요청해 주세요');
       setTimeout(()=> { openMpDetail('휴대폰 번호 재설정'); }, 1500);
     });
@@ -10160,6 +10186,10 @@ window.devUploadAllCars=function(){
     try{
       localStorage.setItem(APD_KEY, JSON.stringify(cards));
     }catch(e){}
+    /* ★[v110.96] 카드 추가 · 삭제 · 기본 카드 바꾸기를 바로 서버(users.cards)에 — 예전엔 2초 감시가 '자동 로그인 표시'가 있을 때만 올려서,
+       가입 직후처럼 표시가 없을 때 등록한 카드는 서버에 안 올라가 앱을 다시 깔면 사라졌다 */
+    try{ if(typeof window.caroSaveCardsNow==='function') window.caroSaveCardsNow(cards); }catch(e){}
+    try{ if(Array.isArray(window.savedCards)){ window.savedCards.length=0; Array.prototype.push.apply(window.savedCards, cards); } }catch(e){}
   }
 
   /* ─── 1. 결제 수단 선택 시트 렌더링 (openPaySheet) ─── */
@@ -10404,6 +10434,7 @@ window.devUploadAllCars=function(){
           window.FB_FN.doc(db, 'users', uid),
           {
             cards: cards,
+            savedCards: cards,   /* ★[v110.96] 두 칸을 같은 목록으로 (예전엔 서로 달라 복원 때 옛 카드가 되살아나기도 했다) */
             cardsUpdatedAt: new Date().toISOString()
           },
           { merge: true }
@@ -10445,6 +10476,15 @@ window.devUploadAllCars=function(){
       if(Array.isArray(data.cards) && data.cards.length) srvCards = data.cards;
       else if(Array.isArray(data.savedCards) && data.savedCards.length) srvCards = data.savedCards;
       else if(Array.isArray(data.cards)) srvCards = data.cards;
+      /* ★[v110.96] 서버엔 카드가 없는데 이 기기(같은 계정)에는 있으면 → 지우지 말고 서버에 올린다 (예전에 못 올라간 카드 살리기) */
+      try{
+        const localCards = JSON.parse(localStorage.getItem('caro_apd_cards') || '[]');
+        if((!srvCards || !srvCards.length) && Array.isArray(localCards) && localCards.length && localStorage.getItem('caro_last_uid') === uid){
+          await saveCardsToFirestore(localCards);
+          console.log('[CARO] ☁️ 서버에 없던 이 기기 카드 올림:', localCards.length, '개');
+          return localCards;
+        }
+      }catch(e){}
       if(Array.isArray(srvCards)){
         data.cards = srvCards;
         localStorage.setItem('caro_apd_cards', JSON.stringify(data.cards));
@@ -10540,6 +10580,15 @@ window.devUploadAllCars=function(){
               ② 로그아웃 중이거나 로그인 표시가 없으면 절대 쓰지 않는다 (로그아웃 시 '카드 0개'가 서버에 써지던 문제) */
   let lastCardsJson = '';
   let cardsSynced = false;
+  /* ★[v110.96] 카드 화면이 바꿀 때마다 바로 부르는 저장 — 로그인돼 있고 로그아웃 중이 아니면 즉시 서버로 */
+  window.caroSaveCardsNow = function(cards){
+    try{
+      if(window.__caroLoggingOut || !getCurrentUid()) return Promise.resolve(false);
+      if(!Array.isArray(cards)) cards = JSON.parse(localStorage.getItem('caro_apd_cards') || '[]');
+      lastCardsJson = JSON.stringify(cards);
+      return saveCardsToFirestore(cards);
+    }catch(e){ return Promise.resolve(false); }
+  };
   setInterval(() => {
     try{
       if(!cardsSynced || window.__caroLoggingOut) return;
@@ -11483,12 +11532,12 @@ window.devUploadAllCars=function(){
     catch(e){ return Promise.resolve(null); }
   }
 
-  function curCards(){
-    try{ if(window.savedCards&&window.savedCards.length) return window.savedCards; }catch(e){}
+  function curCards(){   /* ★[v110.96] 카드 화면이 쓰는 목록(caro_apd_cards)이 먼저 — 예전엔 옛 savedCards 를 먼저 봐서 새 카드가 안 올라갔다 */
     try{ var a=JSON.parse(localStorage.getItem('caro_apd_cards')||'[]'); if(a&&a.length) return a; }catch(e){}
+    try{ if(window.savedCards&&window.savedCards.length) return window.savedCards; }catch(e){}
     return [];
   }
-  function syncCards(){ try{ var c=curCards(); fsSet({ savedCards:c }); }catch(e){} }
+  function syncCards(){ try{ var c=curCards(); if(typeof window.caroSaveCardsNow==='function') window.caroSaveCardsNow(c); else fsSet({ cards:c, savedCards:c }); }catch(e){} }
   function syncLicense(){ /* ★[v109] 면허는 서버(saveLicense)만 저장 — licenseText 사본은 더 이상 쓰지 않는다 */ }
 
   /* 저장 함수 후킹 (다른 모듈이 나중에 덮어써도 잡도록 재시도) */
@@ -11535,8 +11584,8 @@ window.devUploadAllCars=function(){
         var lic = licObj ? licObj.number : '';
         if(window.caroApplyLicenseLocal && (!stale || licObj)) caroApplyLicenseLocal(licObj);
         /* 카드 복원 → savedCards + caro_apd_cards (로컬이 비어있을 때만) */
-        var cards = (Array.isArray(d.savedCards)&&d.savedCards.length)?d.savedCards
-                  : (Array.isArray(d.cards)&&d.cards.length)?d.cards : null;
+        var cards = (Array.isArray(d.cards)&&d.cards.length)?d.cards   /* ★[v110.96] 카드 화면 목록(cards)이 먼저 */
+                  : (Array.isArray(d.savedCards)&&d.savedCards.length)?d.savedCards : null;
         if(cards && !curCards().length){
           try{ window.savedCards=cards.slice(); }catch(e){}
           try{ localStorage.setItem('caro_apd_cards', JSON.stringify(cards)); }catch(e){}

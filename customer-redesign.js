@@ -3907,7 +3907,7 @@
     return '<div class="ccs-car'+(s.ok?'':' busy')+'">'
       +'<img class="ccs-thumb" src="'+car.img+'" alt=""/>'
       +'<div class="ccs-info"><div class="ccs-name">'+nm(car)+'</div>'
-      +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div></div>'
+      +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div>'+((s.ok&&window.caroCarTotalHtml)?window.caroCarTotalHtml(car):'')+'</div>'   /* ★[v110.96] 고른 시간만큼 예상 금액 */
       +btn
       +'</div>';
   }
@@ -4189,7 +4189,7 @@
     return '<div class="ccs-car'+(s.ok?'':' busy')+'">'
       +'<img class="ccs-thumb" src="'+car.img+'" alt=""/>'
       +'<div class="ccs-info"><div class="ccs-name">'+nm(car)+'</div>'
-      +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div></div>'
+      +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div>'+((s.ok&&window.caroCarTotalHtml)?window.caroCarTotalHtml(car):'')+'</div>'   /* ★[v110.96] 고른 시간만큼 예상 금액 */
       +btn
       +'</div>';
   }
@@ -7865,3 +7865,59 @@
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
 })();
 
+/* ═══════════════════════════════════════════════════════════
+   ★[v110.96] 예약 시간을 고르면 금액이 바로 보이게
+   · 지도 위 시간바 아래 : "이용 3시간 20분 · 요금은 4시간"
+   · 차종 · 거점 차량 목록 : 차마다 "3시간 20분 · 예상 40,860원" (면책 포함, 첫 1시간 무료 대상이면 뺀 값)
+   · 계산은 예약 화면(updatePriceSummary) · 서버(quoteReservation)와 같다 : (차 요금 + 면책) × 올림 시간 − 첫 1시간 무료
+   ═══════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  if(window.__caroInstantPrice) return; window.__caroInstantPrice=true;
+  function info(){
+    var s=document.getElementById('res-start'), e=document.getElementById('res-end');
+    if(!s||!e||!s.value||!e.value) return null;
+    var a=new Date(s.value), b=new Date(e.value); if(isNaN(a.getTime())||isNaN(b.getTime())||b<=a) return null;
+    var ms=b-a, mins=Math.round(ms/60000), hrs=Math.ceil(ms/3600000);
+    var d=Math.floor(mins/1440), h=Math.floor((mins%1440)/60), m=mins%60;
+    var label=((d?d+'일 ':'')+(h?h+'시간 ':'')+(m?m+'분':'')).trim()||'0분';
+    return { ms:ms, hrs:hrs, label:label, exact:(ms%3600000===0) };
+  }
+  window.caroDurInfo=info;
+  window.caroEstimate=function(car){
+    var i=info(); if(!i||!car) return null;
+    var rate=Number(car.pricePerHour)||0;
+    var insObj=window.selectedIns||((window.INSURANCE||[])[0])||{pricePerHour:0};
+    var ins=Number(insObj.pricePerHour)||0, free=0;
+    try{ if(typeof window.caroFirstFreeAmt==='function') free=Number(window.caroFirstFreeAmt(car, i.hrs))||0; }catch(e){}
+    return { hrs:i.hrs, label:i.label, total:Math.max(0,(rate+ins)*i.hrs-free), free:free };
+  };
+  window.caroCarTotalHtml=function(car){
+    var x=window.caroEstimate(car); if(!x) return '';
+    return '<div class="ccs-total">'+x.label+' · 예상 <b>'+x.total.toLocaleString()+'원</b><small>면책 포함'+(x.free?' · 첫 1시간 무료':'')+'</small></div>';
+  };
+  var st=document.createElement('style'); st.id='caro-instant-price-css';
+  st.textContent='.ccs-total{font-size:12px;color:#18191c;margin-top:4px;line-height:1.35;}'
+    +'.ccs-total b{font-weight:800;}'
+    +'.ccs-total small{display:block;font-size:10.5px;color:#8a8f99;font-weight:500;}'
+    +'.ctb-dur{pointer-events:none;margin:7px auto 0;width:max-content;max-width:100%;box-sizing:border-box;background:rgba(24,25,28,.88);color:#fff;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.18);}';
+  (document.head||document.documentElement).appendChild(st);
+  var last='';
+  function paint(){
+    var bar=document.querySelector('#rental-screen .caro-timebar'); if(!bar) return;
+    var i=info(), key=i?(i.ms+'|'+i.hrs):'';
+    var el=document.getElementById('ctb-dur');
+    if(!el){ el=document.createElement('div'); el.id='ctb-dur'; el.className='ctb-dur'; bar.parentNode.insertBefore(el, bar.nextSibling); last=null; }
+    if(key===last) return; last=key;
+    el.textContent=i?('이용 '+i.label+(i.exact?'':' · 요금은 '+i.hrs+'시간')):'';
+    el.style.display=i?'':'none';
+  }
+  window.caroPaintDuration=paint;
+  if(typeof window.confirmDrumPicker==='function' && !window.confirmDrumPicker.__caroPrice){
+    var _c=window.confirmDrumPicker;
+    window.confirmDrumPicker=function(){ var r=_c.apply(this,arguments); try{ paint(); }catch(e){} return r; };
+    window.confirmDrumPicker.__caroPrice=true;
+  }
+  setInterval(function(){ try{ var rs=document.getElementById('rental-screen'); if(rs && rs.classList.contains('active')) paint(); }catch(e){} }, 700);
+  console.log('[예약 금액] ✅ 시간 고르면 금액 바로 표시');
+})();

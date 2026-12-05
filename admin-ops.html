@@ -952,8 +952,13 @@
       image: document.getElementById('em-image').value.trim(),
       img: document.getElementById('em-image').value.trim()
     };
+    var prevImg=((v.raw||{}).img||(v.raw||{}).image||'');   /* ★[v110.95] 사진을 바꿨는지 보려고 저장 전 사진 기억 */
     FN.setDoc(FN.doc(db, v.col, v.docId), data, { merge:true })
-      .then(function(){ toast(data.name+' 저장 완료 (앱에도 반영)'); closeEdit(); })
+      .then(function(){ toast(data.name+' 저장 완료 (앱에도 반영)'); closeEdit();
+        /* ★[v110.95] 사진이 바뀌었으면 이 차의 이용 중 · 예정 예약 화면 사진도 바로 바꾼다 (caro-carphoto.js) */
+        if(data.image!==prevImg && typeof window.caroCarPhotoSync==='function'){
+          window.caroCarPhotoSync(v, data.image).then(function(n){ if(n) toast(data.name+' 저장 완료 · 예약 '+n+'건의 차 사진도 바꿈'); }).catch(function(e){ console.warn(e); });
+        } })
       .catch(function(e){ toast('저장 실패: 관리자 권한 확인'); console.error(e); });
   };
   // ── live panel ──
@@ -2086,7 +2091,7 @@
 <script src="admin-charges.js?v=2"></script>
 <script src="admin-pricing.js?v=9"></script>
 <script src="admin-board.js?v=1"></script>   <!-- ★[v110.45] 설정 > 현황판 기기 : 연결 코드 만들기 · 연결 끊기 -->
-<script src="caro-carphoto.js?v=1"></script>   <!-- ★[v110.94] 차량 사진 [사진 올리기] — 수정 · 등록 창 (Storage cars/photos · 실패 시 칸에 직접) -->
+<script src="caro-carphoto.js?v=2"></script>   <!-- ★[v110.94] 차량 사진 [사진 올리기] · ★[v110.95] 규격 16:9 자동 맞춤 · 위치 조정 · 같은 차종 사진 · 예약 화면 사진도 바꿈 -->
 <script src="lib/qrcode/qrcode.js"></script>
 <script src="caro-mfa.js?v=1"></script>
 <script src="caro-admin-lock.js?v=2"></script>
