@@ -808,6 +808,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
         <div class="cg2" style="padding-bottom:14px">
           <button class="cb sm" onclick="inModeCmd()"><span data-ico="wrench" data-s="16"></span>입력 극성 설정</button>
           <button class="cb sm warn" onclick="rebootCmd()"><span data-ico="restart" data-s="16"></span>단말 재부팅</button>
+          <button class="cb sm" onclick="otaCheckCmd()"><span data-ico="check" data-s="16"></span>새 펌웨어 확인</button>
         </div>
         <div class="cgl">전원 · 배터리 (펌웨어 v9.9-80 이상)</div>
         <div id="pwrbox" style="font-size:12.5px;line-height:1.7;color:var(--muted,#9aa3b2);padding:2px 14px 10px">차량을 선택하세요</div>
@@ -853,7 +854,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.100';
+var CARO_PAGE_VER='110.101';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1540,7 +1541,7 @@ function renderDiag(v){
     ['자이로(충격)', (typeof v.heading==='number')?'<span class="g">정상</span>':'<span class="r">응답없음</span>'],
     ['펌웨어', '<span class="gd">'+esc(v.fw||'—')+'</span>'+(v.ota?(' · 원격 업데이트: '+esc(v.ota)):'')+(repModeTxt(v)?' · <span class="'+(((v.repLv!=null)?v.repLv:2)===2?'r':'y')+'">'+repModeTxt(v)+((typeof v.rep400==='number'&&v.rep400>0)?(' · 서버 거부 '+v.rep400+'회'):'')+'</span>':'')],   /* ★[v110.23] ★[v110.32] ★[v110.100] */
     ['기기 상태', (typeof v.uptime==='number')?('<span class="gd">켜진 지 '+upTxt(v.uptime)+(v.rst?(' · 켜진 까닭 : '+esc(rstTxt(v.rst))):'')+'</span>'):'<span class="gd">—</span>'],   /* ★[v110.100] */
-    ['메모리', (typeof v.heap==='number')?('<span class="'+(v.heap<26000?'r':(v.heap<34000?'y':'g'))+'">여유 '+Math.round(v.heap/1000)+' KB</span>'+((typeof v.heapBlk==='number')?('<span class="'+(v.heapBlk<7200?'y':'gd')+'"> · 가장 큰 덩어리 '+(v.heapBlk/1000).toFixed(1)+' KB</span>'):'')+((typeof v.heapMin==='number')?('<span class="gd"> · 켠 뒤 최저 '+Math.round(v.heapMin/1000)+' KB</span>'):'')+((v.repOom>0||v.telDrop>0)?('<span class="y"> · 보고 글 깨짐 '+(v.repOom||0)+'회 · 기록 빠짐 '+(v.telDrop||0)+'회</span>'):'')):'<span class="gd">—</span>'],
+    ['메모리', (typeof v.heap==='number')?('<span class="'+(v.heap<26000?'r':(v.heap<34000?'y':'g'))+'">여유 '+Math.round(v.heap/1000)+' KB</span>'+((typeof v.heapBlk==='number')?('<span class="'+(v.heapBlk<7200?'y':'gd')+'"> · 가장 큰 덩어리 '+(v.heapBlk/1000).toFixed(1)+' KB</span>'):'')+((typeof v.heapMin==='number')?('<span class="gd"> · 켠 뒤 최저 '+Math.round(v.heapMin/1000)+' KB</span>'):'')+((v.repOom>0||v.telDrop>0)?('<span class="y"> · 보고 글 깨짐 '+(v.repOom||0)+'회 · 기록 빠짐 '+(v.telDrop||0)+'회</span>'):'')+((v.scanBad>0)?('<span class="y"> · 검사가 모르는 모양 '+v.scanBad+'회(그대로 보냄)</span>'):'')):'<span class="gd">—</span>'],
   ];
   /* [v9 단말] 전원·입력·신호 */
   if(typeof v.vbat==='number'){
@@ -1988,7 +1989,7 @@ function immDraw(v){ var bx=$('immbox'), st=$('immst'), sub=$('immobst'); if(!bx
   if(sub) sub.textContent=!v?'차량을 선택하세요':((!IDMAP[v.id]?'이 차량에는 연결된 기기가 없습니다':(!v.online?'오프라인 — 명령이 전달되지 않습니다':(on?'시동이 걸리지 않는 상태입니다':((v.acc||v.moving)?'주행 · 시동 중에는 차단할 수 없습니다':'차가 멈춰 있고 시동이 꺼져 있을 때만 실행됩니다'))))
     +(v.hazUnknown?' · 비상등 상태 모름 — 눈으로 확인한 뒤 "비상등 꺼짐 확인"':'')); }
 /* 방금 보낸 명령의 진행 (전송 → 기기 수신 → 완료). 걸린 시간은 이 화면이 진행을 지켜본 명령에만 적는다 */
-var CMD_NM={unlock:'문 열기',lock:'문 잠금',hazard:'비상등',hazard_off:'비상등 끄기',horn:'경적',buzz:'부저',immobilize:'시동 차단',release:'차단 해제',setfloor:'층 보정',resetfloor:'기준 초기화',setinmode:'입력 극성 설정',update:'OTA',reboot:'재부팅',pwr:'전원 상태',setvcal:'전압 맞추기',setbat:'배터리 문턱',setpark:'주차 절전',setinv:'입력 문턱',batnew:'배터리 교체',wakeat:'예약 깨우기'};
+var CMD_NM={unlock:'문 열기',lock:'문 잠금',hazard:'비상등',hazard_off:'비상등 끄기',horn:'경적',buzz:'부저',immobilize:'시동 차단',release:'차단 해제',setfloor:'층 보정',resetfloor:'기준 초기화',setinmode:'입력 극성 설정',update:'새 펌웨어 확인',reboot:'재부팅',pwr:'전원 상태',setvcal:'전압 맞추기',setbat:'배터리 문턱',setpark:'주차 절전',setinv:'입력 문턱',batnew:'배터리 교체',wakeat:'예약 깨우기'};
 var CMDT={}, CMD_LAST=null;
 function cmdProgDraw(f){ var el=$('cmdprog'); CMD_LAST=f||null; if(!el) return;
   if(!f){ el.innerHTML='<div class="h"><span>보낸 명령이 없습니다</span></div>'; return; }
@@ -2314,7 +2315,7 @@ function sendCmd(type,extra){
     function done_(){ if(un)un(); clearTimeout(to); CMD_BUSY[dev+type]=false; }   /* ★어떤 이유로 끝나든 잠금을 반드시 푼다 */
     un=FN.onSnapshot(ref,function(s){ if(!s.exists())return; var d=s.data()||{};
       if(d.status==='acked'){ toast('기기가 명령을 받았습니다 — 실행 중…'); clearTimeout(to); to=setTimeout(function(){ if(un)un(); CMD_BUSY[dev+type]=false; toast('기기가 명령을 받았지만 60초 안에 완료 보고가 없습니다 — 상태를 확인하세요'); },60000); return; }
-      if(d.status==='done'){ if(type==='pwr'&&d.error){ var r_=String(d.error); try{ window.caroAlert(pwrText(r_)); }catch(e){ toast(r_); } } else toast('기기 실행 완료: '+(/^(setvcal|setbat|setpark|setinv|batnew)$/.test(type)?CMD_NM[type]:type)); done_(); return; }   /* ★[v110.91] 전원 상태는 기기가 적어 준 글을 창으로 */
+      if(d.status==='done'){ if(type==='pwr'&&d.error){ var r_=String(d.error); try{ window.caroAlert(pwrText(r_)); }catch(e){ toast(r_); } } else if(type==='update') toast('기기가 새 펌웨어를 확인합니다 — 진단 탭의 펌웨어 줄을 봐 주세요 (차가 서 있어야 받습니다)'); else toast('기기 실행 완료: '+(/^(setvcal|setbat|setpark|setinv|batnew)$/.test(type)?CMD_NM[type]:type)); done_(); return; }   /* ★[v110.91] 전원 상태는 기기가 적어 준 글을 창으로 */
       if(d.status==='failed'){
         /* ★예전엔 '만료' 한 가지만 처리해서, 기기가 이유를 붙여 거부해도 화면엔 아무 말이 없다가
            45초 뒤 '기기 응답이 없습니다' 가 떴다 — 통신 문제로 잘못 안내되던 자리. */
@@ -2345,6 +2346,7 @@ function sendCmd(type,extra){
   }).catch(function(e){
     CMD_BUSY[dev+type]=false;   /* ★예전엔 전송이 거부되면 이 잠금이 풀리지 않아, 새로고침 전까지 같은 명령을 다시 못 보냈다 */
     var c=(e&&e.code)||'', m=(e&&e.message)||'';
+    if(type==='update'&&/invalid-argument/.test(c)){ toast('서버가 아직 이 명령을 모릅니다 (서버 v108.9 를 올린 뒤부터 됩니다) — 지금은 "단말 재부팅" 을 누르면 약 2분 뒤 새 펌웨어를 확인합니다'); return; }   /* ★[v110.101] */
     toast(/permission-denied/.test(c)?('전송 거부: '+(m||'권한이 없습니다')):('전송 실패: '+m)); });
 }
 function calSet(f){ sendCmd('setfloor',{value:String(f)}); }
@@ -2441,6 +2443,15 @@ function rebootCmd(){
                  +(v.immobSaveFail?' — 다만 지금 "저장 실패" 상태라 차단이 풀릴 수 있습니다.':'.')):'';
   caroConfirm(v.name+' 단말을 재부팅할까요?\n약 30~60초 동안 오프라인이 됩니다.'+w,{danger:true}).then(function(ok){ if(!ok) return;
   sendCmd('reboot');
+  });
+}
+/* ★[v110.101] 원격 업데이트 : GitHub 의 fw 폴더에 올려 둔 새 펌웨어가 있는지 '지금' 확인하라고 시킨다.
+   기기는 원래 켠 뒤 90초 · 그 뒤 1시간마다 스스로 확인한다. 차가 서 있고 시동이 꺼져 있을 때만 받는다(약 10분). */
+function otaCheckCmd(){
+  var v=FLEET.find(function(x){return x.id===selId;}); if(!v){ toast('차량을 먼저 선택'); return; }
+  if(v.acc||v.moving){ toast('주행/시동 중에는 받지 않습니다 — 시동을 끄고 다시 눌러 주세요'); return; }
+  caroConfirm(v.name+' 기기에게 새 펌웨어가 있는지 지금 확인하라고 보낼까요?\n\n· 올려 둔 파일이 지금 것보다 새 버전이면 받아서 갈아 끼웁니다 (약 10분 · 그동안 차는 서 있어야 합니다)\n· 없거나 같은 버전이면 아무 일도 없습니다\n· 진행 상황은 진단 탭의 펌웨어 줄에 나옵니다').then(function(ok){ if(!ok) return;
+  sendCmd('update');
   });
 }
 function immobOff(){
@@ -2545,7 +2556,7 @@ function remap(){
     v.fw=d.fw||''; v.ota=d.ota||''; v.lastSeen=ls; v.repMin=(d.repMin===true); v.rep400=num(d.rep400);
     /* ★[v110.100] 펌웨어 FW85 : 보고 단계(0 보통 · 1 가벼운 보고 · 2 최소 보고) · 여유 메모리 · 켜진 뒤 시간 · 켜진 까닭 · CAN 읽은 횟수 */
     v.fw85=Number((/precise(\d+)/.exec(v.fw)||[])[1])>=85;   /* 옛 펌웨어로 되돌린 기기에 남은 값은 쓰지 않는다 */
-    v.repLv=(v.fw85&&typeof d.repLv==='number')?d.repLv:null; v.heap=num(d.heap); v.heapBlk=num(d.heapBlk); v.heapMin=num(d.heapMin); v.uptime=num(d.uptime); v.rst=(typeof d.rst==='string')?d.rst:''; v.repOom=num(d.repOom); v.telDrop=num(d.telDrop);
+    v.repLv=(v.fw85&&typeof d.repLv==='number')?d.repLv:null; v.heap=num(d.heap); v.heapBlk=num(d.heapBlk); v.heapMin=num(d.heapMin); v.uptime=num(d.uptime); v.rst=(typeof d.rst==='string')?d.rst:''; v.repOom=num(d.repOom); v.telDrop=num(d.telDrop); v.scanBad=num(d.scanBad);   /* ★[v110.101] FW86 */
     v.obdN=(v.fw85&&typeof d.obdN==='number')?d.obdN:null; v.obdMiss=num(d.obdMiss); v.tripSec=num(d.tripSec);   /* ★[v110.32] */
     v.cmtMs=num(d.cmtMs); v.cmtMax=num(d.cmtMax); v.cmtSlow=num(d.cmtSlow);   /* ★[v110.34] 보고 한 번에 걸린 시간(통신 지연) */
     /* [v9 단말 추가 필드] */

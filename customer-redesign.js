@@ -705,6 +705,7 @@
   function boot(){
     injectCss(); styleSplash(); styleEvent();
     render(); tabbar();
+    window.caroHomeRefresh=function(){ try{ render(); }catch(e){} };   /* ★[v110.101] 연료 값을 새로 받았을 때 홈을 다시 그린다 (내용이 같으면 render 가 아무것도 안 한다) */
     /* 홈 진입 render 는 아래 클래스 옵저버(557)가 담당 → goTo 래퍼에서 중복 호출 제거(이중 재그리기=깜빡임·렉 방지) */
     if(has('goTo')){ var _g=window.goTo; window.goTo=function(id){ var r=_g.apply(this,arguments); if(id==='event-screen') setTimeout(styleEvent,30); return r; }; }
     var home=document.getElementById('home-screen');
@@ -941,7 +942,7 @@
   function injectFuel(){
     var sec=document.querySelector('#home-ctrl-modal .ctrl-info-section'); if(!sec) return;
     var res=getActiveRes(); var car=res&&res.car; if(!car) return;
-    var pct=fuelOf(car); if(!pct){ return; }
+    var pct=fuelOf(car); if(pct==null){ return; }   /* ★[v110.101] 0% 도 보여 준다 (예전 : 0 이면 게이지가 아예 안 나왔다) */
     var isEV=(car.fuel==='전기'||car.fuel==='EV'||car.fuel==='ev');
     var label=isEV?'배터리':'연료';
     var color=pct>60?'#2c7a52':pct>30?'#57616d':'#b0413f';
@@ -1003,7 +1004,7 @@
     try{ rearrange(); }catch(e){}
   }
   /* IoT 기기가 연료값을 보고하면 즉시 게이지 갱신 (script.js에서 호출) */
-  window.caroRefreshFuel=function(){ try{ injectFuel(); }catch(e){} };
+  window.caroRefreshFuel=function(){ try{ injectFuel(); }catch(e){} try{ if(typeof window.caroHomeRefresh==='function') window.caroHomeRefresh(); }catch(e){} };   /* ★[v110.101] 홈 화면의 연료 글자도 같이 */
   function enhancePhotoSheet(){
     var box=document.querySelector('#photo-modal-overlay .photo-modal-box'); if(!box) return;
     if(box.dataset.caroPhoto){ return; }

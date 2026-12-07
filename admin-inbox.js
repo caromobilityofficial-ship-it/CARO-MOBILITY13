@@ -103,7 +103,7 @@
 
   /* ── ★[23차] 서버 알림(admin_alerts): 반납 지연·수동 환불 필요·단말 오프라인·사고·문의 — 예전엔 아무 화면도 읽지 않았다 ── */
   var alerts=[], unsubAl=null;
-  var AL={ overdue:['⏰','반납 지연'], manual_refund:['💸','수동 환불 필요'], device_offline:['📡','단말 무응답'], accident:['🚨','사고 접수'], inquiry:['💬','1:1 문의'], force_return:['↩','강제 반납'], force_cancel:['✖','예약 취소'], alt_return:['📍','지정 거점 외 반납'] };   /* ★[v110.92] */
+  var AL={ overdue:['⏰','반납 지연'], manual_refund:['💸','수동 환불 필요'], device_offline:['📡','단말 무응답'], accident:['🚨','사고 접수'], inquiry:['💬','1:1 문의'], force_return:['↩','강제 반납'], force_cancel:['✖','예약 취소'], alt_return:['📍','지정 거점 외 반납'], settle_check:['🧾','반납 정산 확인'], return_check:['🅿','통신 안 되는 곳 반납'] };   /* ★[v110.92] · ★[v110.101] 서버 v108.9 의 두 알림 */
   function alertsCss(){
     if(document.getElementById('ib-al-css')) return;
     var s=document.createElement('style'); s.id='ib-al-css';

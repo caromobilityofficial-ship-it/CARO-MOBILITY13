@@ -2949,6 +2949,38 @@ window.sendDeviceCommand = sendDeviceCommand;
     tick();
     _deviceStatusUnsub=function(){ stopped=true; if(timer) clearTimeout(timer); };
   }
+  /* ★[v110.101] 홈 화면 연료 표시
+     예전 : '차량 제어' 를 열어야만 서버에 차량 상태(연료)를 물었다 → 홈 화면의 '연료 ..%' 는 차량 제어를 한 번 열기 전에는 늘 비어 있었다.
+     지금 : 이용 중이거나 1시간 안에 시작하는 예약이 있으면 홈에서도 60초에 한 번 묻는다.
+            (차량 제어가 열려 있는 동안은 그쪽이 20초마다 묻고 있으므로 쉰다 · 화면이 꺼져 있으면 묻지 않는다) */
+  var _homeFuelAt=0, _homeFuelBusy=false;
+  function homeFuelTick(){
+    try{
+      if(!(window.CARO_CONFIG && window.CARO_CONFIG.SECURE_SERVER) || typeof window.FB_CALL!=='function') return;
+      if(_deviceStatusUnsub || _homeFuelBusy || document.hidden) return;
+      var now=Date.now(); if(now-_homeFuelAt<60000) return;
+      var list=(typeof myReservations!=='undefined' && myReservations) ? myReservations : [], pick=null, ps=0;
+      list.forEach(function(r){
+        if(!r || r.returned || r.cancelled || !r.bookNo || !r.start || !r.end || !r.car) return;
+        var s=new Date(r.start).getTime(), e=new Date(r.end).getTime();
+        if(!(now>=s-60*60000 && now<=e)) return;            /* 서버(myDeviceStatus)가 대답해 주는 시간 안에서만 */
+        if(!pick || s<ps){ pick=r; ps=s; } });
+      if(!pick) return;
+      _homeFuelBusy=true; _homeFuelAt=now;
+      window.FB_CALL('myDeviceStatus',{ bookNo:pick.bookNo }).then(function(d){
+        if(!d || !d.found) return;
+        var cid=pick.car.id;
+        if(cid!=null && d.fuel!=null && isFinite(d.fuel)){
+          var v=Math.max(0,Math.min(100,Math.round(d.fuel)));
+          window.fuelLevels=window.fuelLevels||{}; window.fuelRealLevels=window.fuelRealLevels||{};
+          var changed=(window.fuelLevels[cid]!==v);
+          window.fuelLevels[cid]=v; window.fuelRealLevels[cid]=v;
+          if(changed && typeof window.caroHomeRefresh==='function') window.caroHomeRefresh();
+        }
+      }).catch(function(){}).then(function(){ _homeFuelBusy=false; });
+    }catch(e){ _homeFuelBusy=false; }
+  }
+  setInterval(homeFuelTick, 5000);
   function subscribeDeviceStatus(deviceId){
     if(window.CARO_CONFIG && window.CARO_CONFIG.SECURE_SERVER){ pollDeviceStatus(); return; }
     if(_deviceStatusUnsub){ try{_deviceStatusUnsub();}catch(e){} _deviceStatusUnsub=null; }
