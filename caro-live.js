@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   caro-live.js — ★v1 잠금화면 실시간 카드 (안드로이드 앱 3.4.0 이상)
+   caro-live.js — ★v2.1 잠금화면 실시간 카드 (안드로이드 앱 3.4.0 이상)
    ───────────────────────────────────────────────────────────────
    무엇: 이용 중인 예약을 휴대폰 잠금화면·알림창에 카드로 띄운다.
          차량번호 · 차 이름 · 상태 · [⛽ 연료 칸] · [⏱ 남은 시간 칸] · 🔓 열기 / 🔒 잠금 / ⚠️ 비상등 / 📢 경적.
@@ -31,6 +31,8 @@
     }catch(e){}
   }
   function isArmed(r){ if(!r) return false; if(r.firstUnlockAt) return true; return !!armedMap()[String(r.bookNo)]; }
+  /* ★v2.1 (v110.100) 블루투스 스마트키(caro-ble v1.2)가 문 열기 · 잠금을 직접 맡으면서 아래 hook() 을 거치지 않게 됐다 → 같은 일을 하도록 열어 둔다 */
+  window.caroLiveArm = function(r){ try{ if(!r || !r.bookNo) return; arm(r.bookNo); try{ if(typeof N.armed === 'function') N.armed(); }catch(x){} lastSig = ''; setTimeout(push, 300); }catch(e){} };
   function resForCar(carId){
     var found = null;
     (window.myReservations || []).some(function(x){ if(x && x.car && String(x.car.id) === String(carId) && !x.returned && !x.cancelled && x.status !== 'cancelled'){ found = x; return true; } return false; });
@@ -189,5 +191,5 @@
   setInterval(push, 10000);
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) push(); });
   setTimeout(push, 3000);
-  console.log('✅ 잠금화면 실시간 카드 (caro-live v2)');
+  console.log('✅ 잠금화면 실시간 카드 (caro-live v2.1)');
 })();

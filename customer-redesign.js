@@ -412,7 +412,7 @@
   /* 메뉴 6개: 내 예약, 월 렌트, 이벤트 / 이용 안내, 결제·면허, 고객센터 */
   var MENU=[
     {l:'내 예약', i:'nh-car', fn:function(){ go('my-reservation-screen'); }},
-    {l:'월 렌트', i:'nh-cal', fn:function(){ if(has('openMonthly')) call('openMonthly'); else toast('월 렌트 준비 중입니다.'); }},
+    {l:'월 렌트', i:'nh-cal', fn:function(){ if(!(window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.monthly)){ toast('월 렌트는 준비 중이에요. 오픈하면 알림으로 알려 드릴게요.'); return; } if(has('openMonthly')) call('openMonthly'); else toast('월 렌트 준비 중입니다.'); }},   /* ★[v110.99] 신청 끝에서야 '준비 중' 이 뜨던 것 → 누르자마자 안내 */
     {l:'이벤트', i:'nh-gift', fn:function(){ go('event-screen'); }},
     {l:'이용 안내', i:'nh-book', fn:function(){ window.__csBack='home-screen'; if(has('goToCsDetail')) call('goToCsDetail',0); else go('cs-screen'); }},
     {l:'결제·면허', i:'nh-wallet', fn:function(){ openWallet(); }},
@@ -2404,12 +2404,21 @@
     /* ★[24차] 반납 사진 올리고 체크리스트와 함께 서버(completeReturn)에 넘긴다 */
     var btn=document.getElementById('rtSubmit'); if(btn){ btn.disabled=true; btn.textContent='사진 저장 중…'; }
     var checklist={}; CHECK_KEYS.forEach(function(k,i){ checklist[k]=!!ST.checks[i]; });
-    uploadRetPhotos(ST.res).then(function(urls){
-      window.__caroReturnExtra={ checklist:checklist, returnPhotos:urls, returnPhotoCount:ST.retPhotos.length, altPark:(ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length, agreed:!!ST.agree }:null };
-      try{ if(ST.park==='other' && window.caroSaveAltPark) window.caroSaveAltPark((document.getElementById('rtDesc')||{}).value||'', ST.photos.slice()); }catch(e){}
+    /* ★[v110.100] 차가 통신이 안 되는 곳(지하)이면 서버의 잠금 명령이 차에 닿지 않는다 → 고객이 아직 차 옆에 있는 지금 블루투스로 먼저 잠근다
+       (caro-ble v1.2 의 caroBleReturnLock · 차가 통신되면 건너뛴다 · 결과는 서버에 같이 간다) */
+    var lockP=Promise.resolve(null);
+    try{ if(typeof window.caroBleReturnLock==='function') lockP=Promise.resolve(window.caroBleReturnLock(ST.res)).catch(function(){ return null; }); }catch(e){}
+    /* ★[v110.100] 휴대폰 통신이 약해 사진이 안 올라가면 '사진 저장 중…' 에서 아무 말 없이 멈춰 있었다 → 8초 뒤 이유와 할 일을 알려 준다 */
+    var slowT=setTimeout(function(){ if(btn) btn.textContent='통신을 기다리는 중…'; toast('휴대폰 통신이 약해 사진을 올리지 못하고 있어요. 통신이 되는 곳으로 가면 자동으로 이어집니다 — 이 화면을 닫지 마세요'); }, 8000);
+    var altOf=function(){ return (ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length, agreed:!!ST.agree }:null; };
+    var up=uploadRetPhotos(ST.res).then(function(urls){ return urls||[]; }, function(){ return null; });
+    Promise.all([up, lockP]).then(function(a){
+      clearTimeout(slowT);
+      var urls=a[0];
+      window.__caroReturnExtra={ checklist:checklist, returnPhotos:urls||[], returnPhotoCount:ST.retPhotos.length, altPark:altOf() };   /* ★[v110.92] 사진 올리기가 실패해도 '다른 장소' 정보는 보낸다 (예전엔 빠져서 거점 밖이면 거부됐다) */
+      if(urls){ try{ if(ST.park==='other' && window.caroSaveAltPark) window.caroSaveAltPark((document.getElementById('rtDesc')||{}).value||'', ST.photos.slice()); }catch(e){} }
       _submitting=false; submitAfterPhotos();
-    }).catch(function(){ _submitting=false; window.__caroReturnExtra={ checklist:checklist, returnPhotos:[], returnPhotoCount:ST.retPhotos.length,
-      altPark:(ST.park==='other')?{ desc:(document.getElementById('rtDesc')||{}).value||'', photos:ST.photos.length, agreed:!!ST.agree }:null }; submitAfterPhotos(); });   /* ★[v110.92] 사진 올리기가 실패해도 '다른 장소' 정보는 보낸다 (예전엔 빠져서 거점 밖이면 거부됐다) */
+    });
   }
   function submitAfterPhotos(){
     if(ST.park==='other'){ try{ ST.res.altPark={desc:document.getElementById('rtDesc').value.trim(), photos:ST.photos.length, at:Date.now()}; }catch(e){} }
@@ -3126,7 +3135,7 @@
     ]},
     resv:{ a:'예약·변경·취소 관련 안내예요.', subs:[
       {q:'예약하는 방법',a:'차량 선택 → 대여 시작/종료 시간 선택 → 보험 선택 → 결제수단 확인 → 예약 완료. “지금”으로 두면 즉시 대여도 돼요.'},
-      {q:'예약 변경',a:'이용 시작 전이라면 예약 내역에서 시간·차량을 변경할 수 있어요.'},
+      {q:'예약 변경',a:'예약 시간·차량을 바꾸는 기능은 아직 없어요. 이용 시작 전이면 예약 확인에서 취소한 뒤 다시 예약해 주세요 (취소 시점에 따라 환불 기준이 달라요).'},
       {q:'예약 취소',a:'예약 내역에서 취소할 수 있어요. 취소 시점에 따라 수수료가 적용돼요(아래 “취소 수수료” 참고).'},
       {q:'취소 수수료',a:'이용 시작 충분히 전 취소는 전액 환불, 임박한 취소는 일부 수수료가 부과돼요. 정확한 기준은 고객센터 “취소 수수료 안내”에 있어요.'},
       {q:'즉시 대여',a:'지금 바로 이용하려면 차량 선택 후 시작 시간을 “지금”으로 두고 예약하면 돼요.'}
@@ -3357,9 +3366,9 @@
     ]},
     resv:{ say:'예약 변경·취소를 도와드릴게요. 어떤 걸 원하세요?', quick:[
       {label:'예약을 취소하고 싶어요', node:{say:'<b>예약 확인</b>에서 해당 예약을 선택해 취소할 수 있어요. 이용 시작 전 취소 시점에 따라 수수료가 다를 수 있어요.', end:'resolve'}},
-      {label:'예약 시간을 바꾸고 싶어요', node:{say:'예약 변경은 차량 여유 상황에 따라 가능해요. 예약 확인에서 시도해 보시고, 안 되면 바로 연결해 드릴게요.', quick:[
-        {label:'변경이 안 돼요', node:{say:'상담사에게 연결해 도와드릴게요.', end:'escalate'}},
-        {label:'됐어요', node:{say:'좋아요! 🙂', end:'resolve'}}]}},
+      {label:'예약 시간을 바꾸고 싶어요', node:{say:'예약 시간·차량을 바꾸는 기능은 아직 없어요. 이용 시작 전이면 <b>예약 확인</b>에서 취소한 뒤 다시 예약해 주세요 (취소 시점에 따라 환불 기준이 달라요). 이미 타고 있다면 <b>연장</b>을 이용해 주세요.', quick:[
+        {label:'상담사 연결', node:{say:'상담사에게 연결해 도와드릴게요.', end:'escalate'}},
+        {label:'알겠어요', node:{say:'좋아요! 🙂', end:'resolve'}}]}},
       {label:'취소 수수료가 궁금해요', node:{say:'취소 수수료는 이용 시작까지 남은 시간에 따라 달라져요. 정확한 금액은 예약 취소 화면에서 안내돼요.', end:'resolve'}}
     ]},
     member:{ say:'회원·가입·인증 관련해서 도와드릴게요. 무엇이 궁금하세요?', quick:[
@@ -3773,7 +3782,8 @@
     var kakao=window.kakao;
     if(kakao && kakao.maps && kakao.maps.Map){ buildKakaoMap(); return; }
     if(kakao && kakao.maps && kakao.maps.load){ kakao.maps.load(function(){ buildKakaoMap(); }); return; }
-    if(sdkRetry<24){ sdkRetry++; setTimeout(window.initMap,250); return; } // SDK 스크립트 로딩 대기
+    var sdkPending=(window.__caroKakaoSdk===undefined);   /* ★[v110.98] 카카오 지도 파일을 아직 받는 중(async) → 6초 만에 포기하지 말고 최대 30초 기다림 */
+    if(sdkRetry<(sdkPending?120:24)){ sdkRetry++; setTimeout(window.initMap,250); return; } // SDK 스크립트 로딩 대기
     fallbackLeaflet();
   };
 
@@ -6090,7 +6100,10 @@
   function save(col, id, data){
     if(!fsReady()) return Promise.reject(new Error('offline'));
     var FN=window.FB_FN, db=window.FB_DB;
-    return FN.setDoc(FN.doc(db,col,id), data, {merge:true});
+    var p=FN.setDoc(FN.doc(db,col,id), data, {merge:true});
+    /* ★[v110.98] 인터넷이 나쁘면 '접수 처리 중...' 에서 끝없이 멈추던 것 — 15초 뒤엔 '전송 지연' 안내로 넘어간다
+       (보낸 내용은 폰에 보관돼 있고, 연결이 돌아오면 서버로 이어서 전송된다) */
+    return (typeof window.caroTimeout==='function') ? window.caroTimeout(p, 15000, 'cs-save') : p;
   }
 
   /* ── 사고 접수 ── */
@@ -7466,7 +7479,7 @@
     g.innerHTML=
       '<div class="hr-gi" data-mi="0"><span class="bx">'+use('nh-car')+'</span><span>내 예약</span></div>'
      +'<div class="hr-gi" data-go="rental-screen"><span class="bx">'+use('nh-pinnav')+'</span><span>예약하기</span></div>'
-     +'<div class="hr-gi" data-mi="1"><span class="bdg">월 구독</span><span class="bx">'+use('nh-cal')+'</span><span>월 렌트</span></div>'
+     +'<div class="hr-gi" data-mi="1"><span class="bdg">'+((window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.monthly)?'월 구독':'준비 중')+'</span><span class="bx">'+use('nh-cal')+'</span><span>월 렌트</span></div>'
      +'<div class="hr-gi" data-mi="2"><span class="bdg gd">혜택</span><span class="bx">'+use('nh-gift')+'</span><span>이벤트</span></div>';
     menu.insertAdjacentElement('beforebegin', g);
     menu.style.display='none';

@@ -853,7 +853,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.93';
+var CARO_PAGE_VER='110.100';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1438,14 +1438,15 @@ function render(){
     /* [v9] 배터리·시동 */
     var bt=$('lv-bat'); if(bt){ bt.textContent=(typeof v.vbat==='number')?v.vbat.toFixed(1)+'V':'—'; bt.className='v '+(typeof v.vbat==='number'?(v.vbat<5?'':((v.prot||v.vbat<11.6)?'bad':(v.vbat>13.2?'ok':''))):''); }
     /* ★[v110.90] 연료 · 주행거리 칸 — 엔진이 도는 동안은 실시간(5초마다 읽음) : 연료 % 소수 1자리 · 지금 소비 L/h · 이번 시동 거리 · 쓴 연료 · 연비 */
-    (function(){ var hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40, run=v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60;
-      var age=(typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'):'';
+    (function(){ var cs=canStale(v), hF=(typeof v.fuel==='number'), hO=(typeof v.odometer==='number'), low=hF&&v.fuel<=40, run=!cs&&v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60;
+      var age=cs?cs:((typeof v.obdAge==='number')?((v.obdAge<60?'방금':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분 전':Math.floor(v.obdAge/3600)+'시간 전'))+' 읽음'):'');   /* ★[v110.100] 값이 멈춰 있으면 그렇게 적는다 */
       var tk=(typeof v.tripKm==='number')?v.tripKm:null, tl=(typeof v.tripL==='number')?v.tripL:null;
       var e=$('lv-fuel'); if(e){ e.textContent=hF?((run?v.fuel.toFixed(1):Math.round(v.fuel))+'%'):'—'; e.className=low?'low':''; }
       e=$('lv-fuelg'); if(e){ e.style.width=hF?(Math.max(0,Math.min(100,v.fuel))+'%'):'0'; e.className=low?'low':''; }
       e=$('lv-fuels'); if(e){ var t;
         if(!hF) t='CAN 미연결';
-        else if(run&&typeof v.fuelLph==='number') t='지금 '+v.fuelLph.toFixed(1)+' L/h'+(tl!=null?' · '+tl.toFixed(2)+' L 씀':'');
+        else if(cs) t=cs+((tl!=null&&tl>0.01)?' · '+tl.toFixed(2)+' L 씀':'');
+        else if(run&&typeof v.fuelLph==='number'&&v.fuelLph>=0) t='지금 '+v.fuelLph.toFixed(1)+' L/h'+(tl!=null?' · '+tl.toFixed(2)+' L 씀':'');
         else if(tl!=null&&tl>0.01) t=(age?age+' · ':'')+tl.toFixed(2)+' L 씀';
         else t=low?'40% 이하 · 연료 요금':(age||'\u00a0');
         e.textContent=t; e.title=(tl!=null?'쓴 연료는 엔진 공기 유량으로 계산한 추정값입니다':''); }
@@ -1454,9 +1455,10 @@ function render(){
         if(!hO) u='CAN 미연결';
         else if(tk!=null) u=(run?'이번 시동 +':'지난 시동 +')+tk.toFixed(1)+' km'+((tl!=null&&tl>0.2&&tk>=1)?' · '+(tk/tl).toFixed(1)+' km/L':'');
         else u='계기판'+(age?' · '+age:'');
+        if(cs&&tk!=null) u=cs+' · +'+tk.toFixed(1)+' km';
         e.textContent=u; }
     })();
-    var engOn=(!v.acc&&v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60);   /* ★[v110.90] 시동선(ACC)을 안 물린 차 : 차가 알려 준 엔진 회전으로 시동 ON */
+    var engOn=(!v.acc&&!canStale(v)&&v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60);   /* ★[v110.100] 멈춰 있는 옛 값으로는 '시동 ON' 이라 하지 않는다 (12/7 : 시동을 끈 차가 '엔진 회전 감지' 로 보였다) */   /* ★[v110.90] 시동선(ACC)을 안 물린 차 : 차가 알려 준 엔진 회전으로 시동 ON */
     var ac=$('lv-acc'); if(ac){ ac.textContent=(typeof v.vbat==='number')?((v.acc||engOn)?'ON':'OFF'):'—'; ac.className='v '+((v.acc||engOn)?'ok':''); }
     if(engOn){ var acs=$('lv-accs'); if(acs) acs.textContent='엔진 회전 감지(CAN)'; }
     /* 층 보정 현재층 하이라이트 */
@@ -1472,6 +1474,31 @@ function render(){
 /* ★[v110.14] 움직임 상태 표기 : [이름, 색 클래스, 풀이] */
 var MST={drive:['주행중','ok','시속 12km 넘게 달리는 중'],slow:['서행중','ok','천천히 움직이는 중'],stop:['정차','gold','시동 켠 채 서 있음'],
   park:['주차','','시동 끄고 서 있음'],shake:['흔들림','warn','서 있는데 차가 흔들림'],tow:['시동 꺼진 채 이동','bad','견인·무단 이동 의심'],move:['이동중','ok','위치 신호 없이 움직이는 중']};
+/* ★[v110.100] 연료 · 주행거리 값이 '지금 것' 인가.
+   12/7 실차 : 기기가 전체 보고를 못 보내고(최소 보고) 있는 동안 화면에는 13:08 의 값(7.8% · 지금 1.2 L/h · 엔진 회전 감지)이 '지금 값' 처럼 남아 있었다.
+   · 기기가 최소 보고만 보내는 중(연료 · 주행거리가 안 실림) → '값 멈춤'
+   · 켠 뒤 아직 못 읽음(FW85 : obdAge 999999) → 그렇게 적는다
+   · 옛 펌웨어 : '지금 값' 이라는데 연료 · 주행거리 · 쓴 연료 · 읽은 지 몇 초가 2분 30초 동안(보고 4번 넘게) 하나도 안 바뀌면 멈춘 값으로 본다 */
+var CAN_T={};
+function canStale(v){
+  if(!v||typeof v.fuel!=='number'&&typeof v.odometer!=='number') return '';
+  if(v.online===false) return '';                                   /* 오프라인 표시는 다른 곳에서 한다 */
+  if(v.repLv===2||(v.repLv==null&&v.repMin)) return '값 멈춤 (기기가 최소 보고만 보내는 중)';
+  if(typeof v.obdAge==='number'&&v.obdAge>=900000) return '켠 뒤 아직 못 읽음 · 마지막 값';
+  if(v.obdN!=null) return '';                                       /* FW85 부터는 기기가 늘 새 값을 보낸다 */
+  if(!(v.tripRun&&typeof v.obdAge==='number'&&v.obdAge<60)) return '';   /* 옛 펌웨어 : 화면이 '지금 값' 이라고 할 때만 따져 본다 */
+  var ls=(v.lastSeen&&v.lastSeen.getTime)?v.lastSeen.getTime():0, t=CAN_T[v.id], sig=[v.obdAge,v.tripL,v.fuelLph,v.fuel,v.odometer].join('|');
+  if(!t||t.sig!==sig){ CAN_T[v.id]={sig:sig,ls:ls,ls0:ls,n:1}; return ''; }
+  if(ls&&ls!==t.ls){ t.ls=ls; t.n++; }
+  return (t.n>=4&&t.ls-t.ls0>=150000)?'값 멈춤 (마지막으로 읽은 값)':'';   /* 엔진이 돌면 쓴 연료가 30초에 0.01 L 씩은 바뀐다 → 2분 30초 동안 아무것도 안 바뀌면 멈춘 값 */
+}
+function obdAgeTxt(v){ var cs=canStale(v); if(cs) return ' · '+cs; if(typeof v.obdAge!=='number') return '';
+  return ' · '+(v.obdAge<60?v.obdAge+'초':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분':Math.floor(v.obdAge/3600)+'시간'))+' 전 읽음'+(v.obdAge>=120?' (시동 끈 뒤 마지막 값)':''); }
+function repModeTxt(v){ var lv=(v.repLv!=null)?v.repLv:(v.repMin?2:0);
+  return lv===2?'최소 보고만 받는 중 — 경로 · 연료 · 주행거리가 멈춤':(lv===1?'가벼운 보고로 받는 중 (경로 · 연료 · 주행거리는 정상)':''); }
+function upTxt(s){ return s<120?(s+'초'):(s<7200?Math.floor(s/60)+'분':(s<172800?Math.floor(s/3600)+'시간':Math.floor(s/86400)+'일')); }
+var RST_KO={poweron:'전원 켜짐',brownout:'전압 순간 저하',wdt:'멈춤 감시 재시작',panic:'프로그램 오류',sw:'명령·자체 재시작',sleep:'절전에서 깸','sw-cmd':'관제 재부팅 명령','sw-ota':'원격 업데이트 적용','sw-otaback':'업데이트 되돌림','sw-net':'통신 2시간 두절'};
+function rstTxt(r){ return RST_KO[r]||(/^sw-mem/.test(r)?('여유 메모리 부족 '+r.replace('sw-mem','')):r); }
 function mstDur(v){ if(typeof v.mstateSec!=='number') return ''; var s=v.mstateSec+(v.lastSeen?Math.max(0,Math.floor((Date.now()-v.lastSeen.getTime())/1000)):0);
   return s<60?(s+'초째'):(s<3600?(Math.floor(s/60)+'분째'):(Math.floor(s/3600)+'시간 '+Math.floor(s%3600/60)+'분째')); }
 function ago(t){ if(!t)return '—'; var s=Math.floor((Date.now()-t.getTime())/1000);
@@ -1511,15 +1538,17 @@ function renderDiag(v){
     ['GPS 수신', (typeof v.gfix==='number')?('<span class="'+((v.gfix>=2&&v.gfix<=4)?'g':'r')+'">'+(({0:'위성 없음',1:'추측항법만',2:'2D',3:'3D',4:'위성+관성',5:'시각만'})[v.gfix]||v.gfix)+'</span>'
         +((typeof v.gWd==='number'&&v.gWd>0)?(' · 재시작 '+v.gWd+'회'):'')+((typeof v.gAgc==='number'&&v.gAgc>=0)?(' · 증폭 '+Math.round(v.gAgc/81.91)+'%'):'')+((typeof v.rtPend==='number'&&v.rtPend>40)?(' · 밀린 경로 '+v.rtPend+'점'):'')+(v.gCfg===1?' · 위성 4종(GPS·갈릴레오·베이더우·QZSS)':(v.gCfg===-1?' · 위성 기본(GPS·글로나스)':''))+((v.gSky!=null)?(' · 신호 센 위성 '+v.gSky+'개'):'')+(v.gWeak?(v.gsrc==='wifi'?(' · <span class="b">하늘이 안 보이는 곳 — 주변 공유기 '+(v.wfUsed||0)+'개로 잰 위치 사용 중'+(v.wfAcc?(' (약 ±'+Math.round(v.wfAcc)+'m)'):'')+'</span>'):' · <span class="r">하늘이 안 보이는 곳(실내·지하·건물 틈) — GPS 가 반사 신호로 계산해 수십~100m 틀릴 수 있어, 마지막으로 믿을 만했던 자리에 고정해 둠 (이 근처 공유기를 아직 못 배움)</span>'):'')+((v.wfN!=null)?(' · 기억한 공유기 '+v.wfN+'개(지금 '+(v.wfSeen||0)+'개 들림)'):'')+((typeof v.gDiff==='boolean')?(v.gDiff?' · <span class="g">보정 신호 사용 중</span>':' · 보정 신호 없음'):'')+((typeof v.gaOn==='boolean')?(' · 위치 고정 '+(v.gaOn?('켜짐(평균 '+(v.gaN||0)+'회)'):'꺼짐(이동 중·자리 잡는 중)')+((v.gaRel>0)?(' · 풀림 '+v.gaRel+'회('+(({1:'속도',2:'멀어짐',3:'서행'})[v.gaWhy]||'—')+')'):' · 풀림 0회')+((v.gaFix>0)?(' · 바로잡음 '+v.gaFix+'회'):'')+((v.gaD!=null&&v.gaD>=10)?(' · <span class="r">고정 위치와 GPS 가 '+Math.round(v.gaD)+'m 다름(바로잡는 중)</span>'):'')):'')   /* ★[v110.21] 정차 위치 고정 상태 */):'<span class="gd">—</span>'],   /* ★[v110.19] gCfg = 위성군 설정 결과 */
     ['자이로(충격)', (typeof v.heading==='number')?'<span class="g">정상</span>':'<span class="r">응답없음</span>'],
-    ['펌웨어', '<span class="gd">'+esc(v.fw||'—')+'</span>'+(v.ota?(' · 원격 업데이트: '+esc(v.ota)):'')+(v.repMin?' · <span class="r">서버가 전체 보고를 거부해 최소 보고만 받는 중'+((typeof v.rep400==='number'&&v.rep400>0)?(' (거부 '+v.rep400+'회)'):'')+'</span>':'')],   /* ★[v110.23] ★[v110.32] */
+    ['펌웨어', '<span class="gd">'+esc(v.fw||'—')+'</span>'+(v.ota?(' · 원격 업데이트: '+esc(v.ota)):'')+(repModeTxt(v)?' · <span class="'+(((v.repLv!=null)?v.repLv:2)===2?'r':'y')+'">'+repModeTxt(v)+((typeof v.rep400==='number'&&v.rep400>0)?(' · 서버 거부 '+v.rep400+'회'):'')+'</span>':'')],   /* ★[v110.23] ★[v110.32] ★[v110.100] */
+    ['기기 상태', (typeof v.uptime==='number')?('<span class="gd">켜진 지 '+upTxt(v.uptime)+(v.rst?(' · 켜진 까닭 : '+esc(rstTxt(v.rst))):'')+'</span>'):'<span class="gd">—</span>'],   /* ★[v110.100] */
+    ['메모리', (typeof v.heap==='number')?('<span class="'+(v.heap<26000?'r':(v.heap<34000?'y':'g'))+'">여유 '+Math.round(v.heap/1000)+' KB</span>'+((typeof v.heapBlk==='number')?('<span class="'+(v.heapBlk<7200?'y':'gd')+'"> · 가장 큰 덩어리 '+(v.heapBlk/1000).toFixed(1)+' KB</span>'):'')+((typeof v.heapMin==='number')?('<span class="gd"> · 켠 뒤 최저 '+Math.round(v.heapMin/1000)+' KB</span>'):'')+((v.repOom>0||v.telDrop>0)?('<span class="y"> · 보고 글 깨짐 '+(v.repOom||0)+'회 · 기록 빠짐 '+(v.telDrop||0)+'회</span>'):'')):'<span class="gd">—</span>'],
   ];
   /* [v9 단말] 전원·입력·신호 */
   if(typeof v.vbat==='number'){
     rows.push(['차량 배터리', '<span class="'+(v.vbat<5?'':((v.prot||v.vbat<11.6)?'r':'g'))+'">'+v.vbat.toFixed(2)+' V'+(v.vbat<5?' · 측정 안 됨 (기기의 전압선 연결 확인)':(v.prot?' · 배터리 보호 잠 (충전 필요)':(v.vbat<11.6?' · 방전 주의':'')))+'</span>']);
     rows.push(['시동(ACC)', v.acc?'<span class="g">ON</span>':'<span class="gd">OFF</span>']);
     /* ★[v110.83] 차량 CAN(진단기 단자)으로 읽은 연료량 · 계기판 주행거리 — 펌웨어 v9.9-76 · 기기에서 can obdon 을 켠 차만 보인다 */
-    if(typeof v.fuel==='number') rows.push(['연료', '<span class="'+(v.fuel<=40?'y':'g')+'">'+Math.round(v.fuel)+' %</span>'+(v.fuel<=40?' · 반납 연료 요금 기준(40% 이하)':'')+'<span class="gd">'+(typeof v.obdAge==='number'?(' · '+(v.obdAge<60?v.obdAge+'초':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분':Math.floor(v.obdAge/3600)+'시간'))+' 전 읽음'+(v.obdAge>=120?' (시동 끈 뒤 마지막 값)':'')):'')+'</span>']);
-    if(typeof v.odometer==='number') rows.push(['주행거리(계기판)', '<span class="g">'+Math.round(v.odometer).toLocaleString()+' km</span><span class="gd">'+(typeof v.obdAge==='number'?(' · '+(v.obdAge<60?v.obdAge+'초':(v.obdAge<3600?Math.floor(v.obdAge/60)+'분':Math.floor(v.obdAge/3600)+'시간'))+' 전 읽음'+(v.obdAge>=120?' (시동 끈 뒤 마지막 값)':'')):'')+'</span>']);
+    if(typeof v.fuel==='number') rows.push(['연료', '<span class="'+(v.fuel<=40?'y':'g')+'">'+Math.round(v.fuel)+' %</span>'+(v.fuel<=40?' · 반납 연료 요금 기준(40% 이하)':'')+'<span class="gd">'+obdAgeTxt(v)+'</span>']);
+    if(typeof v.odometer==='number') rows.push(['주행거리(계기판)', '<span class="g">'+Math.round(v.odometer).toLocaleString()+' km</span><span class="gd">'+obdAgeTxt(v)+'</span>']);
     rows.push(['입력1 / 입력2', (v.in1?'<span class="y">IN1 ON</span>':'<span class="gd">IN1 off</span>')+' · '+(v.in2?'<span class="y">IN2 ON</span>':'<span class="gd">IN2 off</span>')]);
     if(typeof v.temp==='number') rows.push(['실내 온도','<span class="gd">'+v.temp.toFixed(1)+' ℃</span>']);
     if(typeof v.csq==='number') rows.push(['LTE 신호', v.csq>=99?'<span class="r">없음</span>':'<span class="'+(v.csq>=10?'g':'y')+'">'+v.csq+' / 31</span>']);
@@ -1863,7 +1892,7 @@ function attnOf(v){
   if(v.over) a.push({s:2,i:'warn',t:'과속',d:(typeof v.speed==='number')?(Math.round(v.speed)+' km/h'):''});
   if(v.immobSaveFail) a.push({s:2,i:'power',t:'시동 차단 상태 저장 실패',d:'재부팅되면 차단이 풀립니다'});
   if(v.hazard) a.push({s:1,i:'hazard',t:'비상등 켜짐',d:'오래 두면 차 배터리가 나갑니다'});
-  if(v.repMin) a.push({s:1,i:'warn',t:'서버가 보고 일부를 거부',d:'최소 보고만 받는 중'});
+  { var rm_=repModeTxt(v), lv_=(v.repLv!=null)?v.repLv:(v.repMin?2:0); if(lv_===2) a.push({s:2,i:'warn',t:'기기가 최소 보고만 보내는 중',d:'경로 · 연료 · 주행거리가 멈춰 있습니다 (기기 메모리 부족 또는 서버 거부) — 진단 탭 확인'}); else if(lv_===1) a.push({s:1,i:'warn',t:'기기가 가벼운 보고로 보내는 중',d:'경로 · 연료 · 주행거리는 정상 · 진단 항목만 늦게 바뀝니다'}); }   /* ★[v110.100] */
   if(typeof v.accOffSec==='number'&&v.accOffSec>3*86400) a.push({s:1,i:'batt',t:'3일 넘게 시동 안 걸림',d:'배터리 확인'});
   return a;
 }
@@ -1932,7 +1961,7 @@ function vheadDraw(v){ try{ moveDraw(v); }catch(e){} var el=$('vhead'); if(!el) 
   if(r) h+='<span class="vtagL '+(r.live==='반납지연'?'warn':'gd')+'">'+esc(r.live)+' · '+esc(piiName(r.user))+'</span>'; else if(dev) h+='<span class="vtagL">예약 없음</span>';
   if(smoveOf(v)) h+='<span class="vtagL gd">'+MOVE_NM[v.smove.mode]+' 이동 중</span>';
   if(v.immob) h+='<span class="vtagL bad">시동 차단 중</span>';
-  if(dev) h+='<span class="fresh">'+ico('clock',15)+'마지막 보고 <b id="vh-age" class="'+(v.online?'':'bad')+'">'+esc(ago(typeof lastHeard==='function'?lastHeard(v):v.lastSeen))+'</b>'+((v.online&&typeof v.cmtMs==='number'&&!(typeof udpLiveOk==='function'&&udpLiveOk(dev)))?('<span>· 보고에 걸린 시간 '+(v.cmtMs/1000).toFixed(1)+'초</span>'):'')+sigHtml(v)+'</span>';
+  if(dev) h+='<span class="fresh">'+ico('clock',15)+'마지막 보고 <b id="vh-age" class="'+(v.online?'':'bad')+'">'+esc(ago(typeof lastHeard==='function'?lastHeard(v):v.lastSeen))+'</b>'+((v.online&&typeof v.cmtMs==='number'&&!(typeof udpLiveOk==='function'&&udpLiveOk(dev)))?('<span>· 보고에 걸린 시간 '+(v.cmtMs/1000).toFixed(1)+'초</span>'):'')+sigHtml(v)+((((v.repLv!=null)?v.repLv:(v.repMin?2:0))===2)?'<span style="color:var(--bad);font-weight:700">· 최소 보고 중 (경로 · 연료 멈춤)</span>':'')+'</span>';   /* ★[v110.100] */
   el.innerHTML=h; }
 function lastHeard(v){ if(!v) return null; var a=v.lastSeen, b=null; try{ var dv=IDMAP[v.id], L=(typeof UDPL==='object'&&dv)?UDPL.last[dv]:null; if(L&&L.at) b=new Date(L.at); }catch(e){} return (a&&b)?(b>a?b:a):(a||b); }   /* ★[v110.55] 마지막 소식 = HTTPS 보고와 빠른 길 중 늦은 쪽 */
 setInterval(function(){ try{ var e=$('vh-age'), v=selV(); if(e&&v) e.textContent=ago(lastHeard(v)); }catch(x){} },1000);
@@ -1946,7 +1975,7 @@ function healthDraw(v){ var el=$('hstat'), sm=$('hsum'); if(!el) return;
   var sb=[]; if(typeof v.heading!=='number'||(v.hasDiag&&!v.imuOk)) sb.push('자이로'); if(typeof v.alt!=='number'||(v.hasDiag&&!v.envOk)) sb.push('기압계');
   I.push(['센서', sb.length?'r':'g', sb.length?(sb.join(' · ')+' 응답 없음'):'충격 · 기압 정상']);
   I.push(['전원', (typeof v.vbat!=='number'||v.vbat<5)?'':((v.prot||v.vbat<11.6)?'r':'g'), (typeof v.vbat==='number')?(v.vbat.toFixed(1)+' V'+(v.vbat<5?' · 측정 안 됨':(v.prot?' · 보호 잠':(v.vbat<11.6?' · 방전 주의':'')))):'—']);
-  I.push(['펌웨어', v.repMin?'y':(v.fw?'g':''), (v.fw||'—')+(v.repMin?' · 보고 일부 거부':'')]);
+  I.push(['펌웨어', repModeTxt(v)?'y':(v.fw?'g':''), (v.fw||'—')+(repModeTxt(v)?(((v.repLv!=null)?v.repLv:2)===2?' · 최소 보고 중':' · 가벼운 보고 중'):'')]);
   var bad=[]; if(v.hasDiag){ if(!v.wdt) bad.push('감시타이머 미등록'); if(!v.tlsVerify) bad.push('서버 인증서 미검증'); if(!v.nvs) bad.push('저장장치 이상'); if(v.immobSaveFail) bad.push('차단 상태 저장 실패'); }
   var up=(typeof v.uptime==='number'&&v.uptime>0&&v.uptime<600);
   I.push(['단말', !v.hasDiag?'':(bad.length?'y':(up?'y':'g')), !v.hasDiag?'—':(bad.length?('점검 '+bad.length+'건 · '+bad[0]):(up?'최근 재시작됨':'자가진단 정상'))]);
@@ -2513,7 +2542,11 @@ function remap(){
     v.impact=(d.impact===true); v.over=(d.over===true); v.moving=(d.moving===true);
     /* ★[v110.14] 움직임 상태 7가지 (v9.9-precise11 부터 보냄) — 없으면(옛 펌웨어) 빈값 → 예전처럼 주행중/정지 두 가지 */
     v.mstate=(typeof d.mstate==='string')?d.mstate:''; v.mstateSec=num(d.mstateSec);
-    v.fw=d.fw||''; v.ota=d.ota||''; v.lastSeen=ls; v.repMin=(d.repMin===true); v.rep400=num(d.rep400);   /* ★[v110.32] */
+    v.fw=d.fw||''; v.ota=d.ota||''; v.lastSeen=ls; v.repMin=(d.repMin===true); v.rep400=num(d.rep400);
+    /* ★[v110.100] 펌웨어 FW85 : 보고 단계(0 보통 · 1 가벼운 보고 · 2 최소 보고) · 여유 메모리 · 켜진 뒤 시간 · 켜진 까닭 · CAN 읽은 횟수 */
+    v.fw85=Number((/precise(\d+)/.exec(v.fw)||[])[1])>=85;   /* 옛 펌웨어로 되돌린 기기에 남은 값은 쓰지 않는다 */
+    v.repLv=(v.fw85&&typeof d.repLv==='number')?d.repLv:null; v.heap=num(d.heap); v.heapBlk=num(d.heapBlk); v.heapMin=num(d.heapMin); v.uptime=num(d.uptime); v.rst=(typeof d.rst==='string')?d.rst:''; v.repOom=num(d.repOom); v.telDrop=num(d.telDrop);
+    v.obdN=(v.fw85&&typeof d.obdN==='number')?d.obdN:null; v.obdMiss=num(d.obdMiss); v.tripSec=num(d.tripSec);   /* ★[v110.32] */
     v.cmtMs=num(d.cmtMs); v.cmtMax=num(d.cmtMax); v.cmtSlow=num(d.cmtSlow);   /* ★[v110.34] 보고 한 번에 걸린 시간(통신 지연) */
     /* [v9 단말 추가 필드] */
     v.vbat=num(d.vbat); v.acc=(d.acc===true); v.in1=(d.in1===true); v.in2=(d.in2===true); v.temp=num(d.temp); v.csq=num(d.csq);
@@ -2650,17 +2683,21 @@ function evDraw(){
       row='<div class="ev danger"><span class="tag imp park">배터리</span><span>배터리 부족 '+(e.vbat!=null?Number(e.vbat).toFixed(2)+'V':'')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
     } else if(e.event==='boot'||e.event==='reconnect'){
       row='<div class="ev"><span class="tag flr">기기</span><span>'+(e.event==='boot'?'단말 부팅 '+esc(e.fw||'')+(e.rst?(' · 원인: '+({poweron:'전원 켜짐',brownout:'전압 순간 저하',wdt:'멈춤 감시 재시작',panic:'프로그램 오류',sw:'명령·자체 재시작',sleep:'절전에서 깸','sw-cmd':'관제 재부팅 명령','sw-ota':'원격 업데이트 적용','sw-otaback':'업데이트 되돌림','sw-net':'통신 2시간 두절'}[e.rst]||(/^sw-mem/.test(e.rst)?('여유 메모리 부족 '+esc(e.rst.replace('sw-mem',''))):esc(e.rst)))):''):'재접속')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
+    } else if(e.event==='rep400'){   /* ★[v110.100] 서버가 기기의 보고를 거부한 까닭 (FW85) */
+      row='<div class="ev"><span class="tag flr">기기</span><span>서버가 보고를 거부 : '+esc(String(e.msg||'').slice(0,140))+(e.len!=null?(' · '+e.len+'바이트'):'')+(e.lv!=null?(' · 단계 '+e.lv):'')+(e.heap!=null?(' · 여유 '+Math.round(Number(e.heap)/1000)+'KB'):'')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
     } else if(e.event==='immob'){
       row='<div class="ev'+(e.on?' danger':'')+'"><span class="tag imp park">시동</span><span>'+(e.on?'시동 차단됨':'시동 차단 해제')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
     } else if(e.event==='door_sw'){
       row='<div class="ev"><span class="tag flr">문</span><span>'+(e.open?'문 열림 (도어스위치)':'문 닫힘')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
     } else if(e.event==='in1'||e.event==='in2'){
       row='<div class="ev"><span class="tag spd">입력</span><span>'+(e.event==='in1'?'입력1':'입력2')+(e.value?' ON':' OFF')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
-    } else {
+    } else if(e.event==='floor'||(e.event==null&&e.floor!=null)){
       row='<div class="ev"><span class="tag flr">층</span><span>'+(floorStr(num(e.floor))+' 이동')+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
+    } else {   /* ★[v110.100] 따로 정해 두지 않은 사건은 이름 그대로 (예전 : 전부 '층 이동' 으로 보였다) */
+      row='<div class="ev"><span class="tag flr">기기</span><span>'+esc(({park:'주차 절전 시작',unpark:'주차 절전 해제',door_open:'문 열림',door_close:'문 닫힘',hazard_on:'비상등 켬',hazard_off:'비상등 끔',horn:'경적',indoor_in:'실내 진입',indoor_out:'실내에서 나옴',park_lite:'가벼운 절전으로 바꿈',lowbat_sleep:'배터리 보호 잠',fusion_off:'추측항법 끔'})[e.event]||String(e.event||'기록'))+'</span><span class="ts">'+fmtTs(e.ts)+'</span></div>';
     }
     /* ★[v110.42] 종류별로 걸러 보기 + 중요한 것(주차 중 충격 · 큰 충격 · 과속 · 배터리 부족 · 시동 차단)은 '확인' 으로 표시 */
-    var cat=(e.event==='impact')?'imp':((e.event==='overspeed')?'spd':(/^(door|door_sw|acc_on|acc_off|immob)$/.test(e.event||'')?'use':(/^(boot|reconnect|lowbat|in1|in2)$/.test(e.event||'')?'dev':'flr')));
+    var cat=(e.event==='impact')?'imp':((e.event==='overspeed')?'spd':(/^(door|door_sw|acc_on|acc_off|immob)$/.test(e.event||'')?'use':(/^(boot|reconnect|lowbat|in1|in2|rep400|park|unpark|park_lite|lowbat_sleep|fusion_off)$/.test(e.event||'')?'dev':'flr')));
     evN.all++; evN[cat]=(evN[cat]||0)+1;
     var big=(e.event==='impact'&&e.kind!=='drive'&&(impactMode(e)==='park'||e.kind==='pothole'||e.kind==='work'||(e.shock!=null&&Number(e.shock)>=2.5)))||e.event==='overspeed'||e.event==='lowbat'||(e.event==='immob'&&e.on);
     var ek=evKey(e), ak=big&&!!EVACK[ek]; if(big&&!ak) evUn++;
@@ -3259,14 +3296,14 @@ function drawRoute(){
 }
 function csvCell(c){ var t=String(c==null?'':c); if(/^[=+\-@]/.test(t)) t="'"+t; return t; }   /* ★[v108] 엑셀 수식 주입 방지 */
 function csvRows(){   /* ★[v110.53] CSV 내보내기와 [자동 확인] 이 같은 줄을 쓴다 */
-  var rows=[['시각','종류','충격구분','층','고도(m)','방향(deg)','속도(km/h)','충격(g)','위도','경도','위성수','GPS종류','수평오차(m)','상태','부팅원인','경로점수','기압(hPa)','온도(C)','충격종류','이어진시간(ms)','위(g)','아래(g)','회전(deg/s)','앞선떨림(g)','뒤집힘','채움','보고걸린시간(ms)','접속횟수','응답없음횟수','상황','주행고도(m)','경사(%)','기기시각','도착지연(초)','통신진단']];   /* ★[v110.64] 끝 1칸 : 펌웨어 v9.9-precise66 부터 — 서버 재접속 이유 · 응답 코드 횟수 · 보안 접속 시간 */   /* ★[v110.48] 끝 3칸 : 기기가 판단한 상황(out 실외 · cand 실내 확인중 · park 주차장 · tunnel 터널) · 출발점 대비 높이 · 경사 — 층 · 터널 판정을 기록으로 가려내기 위함 */   /* ★[v110.41] 뒤 3칸 : 통신 지연 진단(펌웨어 v9.9-precise53 부터) — 앞 보고 한 번에 걸린 시간 · 보안 접속을 새로 연 누적 횟수 · 15초 동안 응답이 없던 누적 횟수 */
+  var rows=[['시각','종류','충격구분','층','고도(m)','방향(deg)','속도(km/h)','충격(g)','위도','경도','위성수','GPS종류','수평오차(m)','상태','부팅원인','경로점수','기압(hPa)','온도(C)','충격종류','이어진시간(ms)','위(g)','아래(g)','회전(deg/s)','앞선떨림(g)','뒤집힘','채움','보고걸린시간(ms)','접속횟수','응답없음횟수','상황','주행고도(m)','경사(%)','기기시각','도착지연(초)','통신진단','보고단계','여유메모리','큰덩어리']];   /* ★[v110.64] 끝 1칸 : 펌웨어 v9.9-precise66 부터 — 서버 재접속 이유 · 응답 코드 횟수 · 보안 접속 시간 */   /* ★[v110.48] 끝 3칸 : 기기가 판단한 상황(out 실외 · cand 실내 확인중 · park 주차장 · tunnel 터널) · 출발점 대비 높이 · 경사 — 층 · 터널 판정을 기록으로 가려내기 위함 */   /* ★[v110.41] 뒤 3칸 : 통신 지연 진단(펌웨어 v9.9-precise53 부터) — 앞 보고 한 번에 걸린 시간 · 보안 접속을 새로 연 누적 횟수 · 15초 동안 응답이 없던 누적 횟수 */
   var kx=function(v){ return v!=null?v:''; };
   /* ★[v110.55] 보고 · 사건이 '기기에서 만들어진 시각' 과 서버에 늦게 닿은 시간 — 문서 이름의 기기 시계로 계산한다 (보고가 통신에 묶였다 닿으면 '시각' 은 도착 시각이라 위치가 앞뒤로 튀어 보였다) */
   var dvOff={}; TELE.concat(EVTS).forEach(function(d){ var k=rtIdMs(d._id), ms=toMs(d.ts); if(!k||!ms) return; var o=ms-k.ms; if(dvOff[k.b]==null||o<dvOff[k.b]) dvOff[k.b]=o; });
   var dvT=function(d){ var k=rtIdMs(d._id), ms=toMs(d.ts); if(!k||!ms||dvOff[k.b]==null) return ['','']; var c=k.ms+dvOff[k.b], lag=(ms-c)/1000; if(lag<0||lag>900) return ['','']; var dd=new Date(c); return [fmtTs({toDate:function(){ return dd; }}),lag.toFixed(1)]; };
   EVTS.forEach(function(e){ var cls=e.event==='impact'?(impactMode(e)==='park'?'주차중':'주행중'):'';
-    rows.push([fmtTs(e.ts),e.event||'',cls,floorStr(num(e.floor)),e.alt!=null?e.alt:'',e.heading!=null?Math.round(e.heading):'',e.speed!=null?e.speed:'',e.shock!=null?e.shock:'',e.lat!=null?e.lat:'',e.lng!=null?e.lng:'','','','','',e.rst||'','','','',(e.event==='impact'&&impactMode(e)!=='park')?impKind(e):'',kx(e.kdur),kx(e.kup),kx(e.kdn),kx(e.krot),kx(e.krough),kx(e.knx),kx(e.kduty),'','','','','',''].concat(dvT(e)).concat([kx(e.nd)])); });
-  TELE.forEach(function(t){ rows.push([fmtTs(t.ts),'주기','',flrOf(t),t.alt!=null?t.alt:'',t.heading!=null?Math.round(t.heading):'',t.speed!=null?t.speed:'',t.shock!=null?t.shock:'',t.lat!=null?t.lat:'',t.lng!=null?t.lng:'',t.sats!=null?t.sats:'',t.gfix!=null?t.gfix:'',t.hacc!=null?t.hacc:'',t.mstate||'','',(typeof t.rt==='string'&&t.rt)?(t.rt.split('|').length-4):'',t.hpa!=null?t.hpa:'',t.temp!=null?t.temp:'','','','','','','','','',kx(t.rq),kx(t.rd),kx(t.ns),kx(t.ctx),kx(t.roadAlt),kx(t.grade)].concat(dvT(t)).concat([kx(t.nd)])); });
+    rows.push([fmtTs(e.ts),e.event||'',cls,floorStr(num(e.floor)),e.alt!=null?e.alt:'',e.heading!=null?Math.round(e.heading):'',e.speed!=null?e.speed:'',e.shock!=null?e.shock:'',e.lat!=null?e.lat:'',e.lng!=null?e.lng:'','','','','',e.rst||'','','','',(e.event==='impact'&&impactMode(e)!=='park')?impKind(e):'',kx(e.kdur),kx(e.kup),kx(e.kdn),kx(e.krot),kx(e.krough),kx(e.knx),kx(e.kduty),'','','','','',''].concat(dvT(e)).concat([kx(e.nd!=null?e.nd:e.msg),kx(e.lv),kx(e.heap),kx(e.blk)])); });
+  TELE.forEach(function(t){ rows.push([fmtTs(t.ts),'주기','',flrOf(t),t.alt!=null?t.alt:'',t.heading!=null?Math.round(t.heading):'',t.speed!=null?t.speed:'',t.shock!=null?t.shock:'',t.lat!=null?t.lat:'',t.lng!=null?t.lng:'',t.sats!=null?t.sats:'',t.gfix!=null?t.gfix:'',t.hacc!=null?t.hacc:'',t.mstate||'','',(typeof t.rt==='string'&&t.rt)?(t.rt.split('|').length-4):'',t.hpa!=null?t.hpa:'',t.temp!=null?t.temp:'','','','','','','','','',kx(t.rq),kx(t.rd),kx(t.ns),kx(t.ctx),kx(t.roadAlt),kx(t.grade)].concat(dvT(t)).concat([kx(t.nd),kx(t.lv),kx(t.heap),kx(t.blk)])); });
   return rows;
 }
 function csvExport(){

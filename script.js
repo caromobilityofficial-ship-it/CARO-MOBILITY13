@@ -1542,13 +1542,17 @@ function handleLogin(){
   if(fbReady()){
     var email=id;
     var fn=window.FB_FN, fbAuth=window.FB_AUTH;
+    /* ★[v110.98] 인터넷이 느리면 버튼만 눌린 채 아무 안내가 없던 것 — 8초가 지나면 '늦어지고 있어요' 안내 */
+    var slowT=setTimeout(function(){ if(err) err.textContent='인터넷이 느려 로그인이 늦어지고 있어요. 잠시만 기다려 주세요…'; }, 8000);
     fn.signInWithEmailAndPassword(fbAuth, email, pw)
       .then(function(cred){
+        clearTimeout(slowT); if(err) err.textContent='';
         userInfo.email=cred.user.email||'';
         loadUserProfile(cred.user.uid);
         loginSuccess(cred.user.uid, cred.user.displayName||id);
       })
       .catch(function(e){
+        clearTimeout(slowT);
         if(e.code==='auth/too-many-requests'){
           if(err) err.textContent='너무 많은 시도로 잠금되었습니다. 잠시 후 다시 시도하세요.';
           if(btn) btn.disabled=false;
@@ -1583,6 +1587,36 @@ function handleLogin(){
     }
   }).catch(function(){ loginFail(); });
 }
+/* ★[v110.98] 인터넷이 나쁠 때 멈추지 않게 — 기다리는 시간에 끝을 둔다 (Firestore 저장은 서버가 답할 때까지 끝없이 기다리므로) */
+function caroTimeout(p, ms, tag){
+  return new Promise(function(res, rej){
+    var done=false, t=setTimeout(function(){ if(done) return; done=true; var e=new Error('timeout'); e.code='caro/timeout'; e.tag=tag||''; rej(e); }, ms);
+    Promise.resolve(p).then(function(v){ if(done) return; done=true; clearTimeout(t); res(v); }, function(e){ if(done) return; done=true; clearTimeout(t); rej(e); });
+  });
+}
+window.caroTimeout=caroTimeout;
+/* ★[v110.98] 가입 정보가 서버에 아직 안 올라갔으면 이 폰에 잠시 보관 → 다음 로그인 때 자동으로 다시 저장 (저장되면 바로 지움) */
+var CARO_PENDING_PROFILE='caro_pending_profile_v1';
+function caroSavePendingProfile(uid, prof){ try{ localStorage.setItem(CARO_PENDING_PROFILE, JSON.stringify({uid:uid, at:Date.now(), p:prof})); }catch(e){} }
+function caroClearPendingProfile(uid){ try{ var o=JSON.parse(localStorage.getItem(CARO_PENDING_PROFILE)||'null'); if(!o||!uid||o.uid===uid) localStorage.removeItem(CARO_PENDING_PROFILE); }catch(e){ try{ localStorage.removeItem(CARO_PENDING_PROFILE); }catch(_){} } }
+function caroFlushPendingProfile(uid){
+  try{
+    var o=JSON.parse(localStorage.getItem(CARO_PENDING_PROFILE)||'null');
+    if(!o||!o.p||!uid||o.uid!==uid||!fbReady()) return;
+    if(Date.now()-(o.at||0)>30*24*3600*1000){ localStorage.removeItem(CARO_PENDING_PROFILE); return; }
+    var fn=window.FB_FN, ref=fn.doc(window.FB_DB,'users',uid);
+    caroTimeout(fn.getDoc(ref), 8000, 'profile-flush-get')
+      .then(function(s){
+        var d=(s&&s.exists&&s.exists())?(s.data()||{}):{}; var p=Object.assign({}, o.p);
+        if(!d.createdAt) p.createdAt=fn.serverTimestamp();   /* 가입일이 비어 있을 때만 */
+        return caroTimeout(fn.setDoc(ref, p, {merge:true}), 20000, 'profile-flush');
+      })
+      .then(function(){ caroClearPendingProfile(uid); console.log('[가입] 미뤄진 회원 정보 저장 완료'); })
+      .catch(function(e){ console.warn('[가입] 회원 정보 저장 다시 미룸', e&&(e.code||e.message)); });
+  }catch(e){}
+}
+try{ if(typeof window.caroOnAuth==='function') window.caroOnAuth(function(u){ if(u&&u.uid) setTimeout(function(){ caroFlushPendingProfile(u.uid); }, 1500); }); }catch(e){}
+
 /* ──────────────────────────────────────────
    회원가입 (Firebase 우선 → 로컬 fallback)
 ────────────────────────────────────────── */
@@ -1609,6 +1643,7 @@ function handleSignup(){
   var signupLic=null;
 
   function signupDone(){
+    try{ window.__caroSignupCred={ id:email, pw:pw, at:Date.now() }; }catch(e){}   /* ★[v110.99] '시작하기' 를 누르면 바로 로그인 (폰 메모리에만 잠깐, 쓰면 바로 지움) */
     userInfo.id=id; userInfo.email=email; userInfo.name=name; userInfo.phone=phone||''; userInfo.birth=birth||'';
     /* ★ [v101] 가입 때 입력한 면허를 즉시 로컬에도 표준형으로 반영 (서버에는 아래 setDoc 으로 저장됨) */
     try{ caroApplyLicenseLocal(signupLic); }catch(e){}   /* ★[v109] 서버가 암호화 저장 후 돌려준 가린 값 */
@@ -1629,14 +1664,40 @@ function handleSignup(){
     var createP = (typeof window.caroCreateOrLink==='function')
       ? window.caroCreateOrLink(authEmail, pw)
       : fn.createUserWithEmailAndPassword(fbAuth, authEmail, pw);
-    createP
+    var resumed=false, createTimedOut=false;
+    var caroSignupProf=function(cred){
+      return {
+        id:id, name:name, email:email, phone: phone || '', birth: birth || '',
+        phoneE164: (cred.user && cred.user.phoneNumber) || '',
+        consents: consents, birthFull: birth || '', uid: cred.user.uid
+      };
+    };
+    /* ★[v110.98] 40초가 지나 '늦어지고 있어요' 를 띄운 뒤에 계정 만들기가 뒤늦게 끝난 경우 — 회원 정보를 폰에 보관하고 바로 저장 시도
+       (다시 누르면 같은 이메일·비밀번호로 이어서 가입되고, 면허도 그때 저장된다) */
+    Promise.resolve(createP).then(function(cred){
+      if(!createTimedOut || !cred || !cred.user) return;
+      caroSavePendingProfile(cred.user.uid, caroSignupProf(cred)); caroFlushPendingProfile(cred.user.uid);
+    }, function(){});
+    /* ★[v110.98] 인터넷이 나쁘면 '가입 처리 중' 에서 끝없이 멈추던 것 — 계정 만들기 40초 · 정보 저장 15초 · 면허 저장 25초까지만 기다린다.
+       ★ 이미 있는 이메일 + 같은 비밀번호 = 가입 도중 끊겼던 같은 사람 → 그 계정으로 로그인해서 가입을 마저 끝낸다
+         (예전엔 계정만 만들어지고 정보 저장이 끊기면, 다시 누를 때마다 '이미 가입된 이메일' 로 막혔다) */
+    caroTimeout(createP, 40000, 'signup-create')
+      .catch(function(e){
+        if(e && e.code==='caro/timeout') createTimedOut=true;
+        if(e && e.code==='auth/email-already-in-use'){
+          return caroTimeout(fn.signInWithEmailAndPassword(fbAuth, authEmail, pw), 30000, 'signup-resume')
+            .then(function(cred){ resumed=true; return cred; })
+            .catch(function(e2){ var er=new Error('exists'); er.code='auth/email-already-in-use'; er.inner=(e2&&e2.code)||''; throw er; });
+        }
+        throw e;
+      })
       .then(function(cred){
         var uid=cred.user.uid;
         fn.updateProfile(cred.user, {displayName: name}).catch(console.error);
         /* ★ [v101] 예전엔 전화·생년월일·면허를 마스킹(12-0****)해서 저장 → 실제 값이 어디에도 남지 않아
            면허증 화면엔 "없음", 홈 카드엔 "완료" 로 엇갈렸다. 본인 문서(users/{uid})는 규칙으로 본인·관리자만
            읽으므로 실제 값을 저장하고, 화면에서만 마스킹한다. */
-        return fn.setDoc(fn.doc(dbRef,'users',uid), {
+        var prof={
           id:id, name:name, email:email,
           phone: phone || '',
           birth: birth || '',
@@ -1645,10 +1706,20 @@ function handleSignup(){
              전화 인증 여부는 Firebase 계정에 연결된 번호(phoneE164)로 알 수 있다. */
           phoneE164: (cred.user && cred.user.phoneNumber) || '',
           consents: consents, birthFull: birth || '',
-          createdAt: fn.serverTimestamp(), uid:uid
-        }, {merge:true}).then(function(){
+          uid:uid
+        };
+        caroSavePendingProfile(uid, prof);   /* ★[v110.98] 저장이 끊겨도 다음 로그인 때 다시 저장 */
+        var userRef=fn.doc(dbRef,'users',uid);
+        /* ★[v110.98] 이어서 가입한 경우: 가입일(createdAt)이 이미 있으면 그대로 두고, 없을 때만 넣는다 */
+        var fullP = !resumed ? Promise.resolve(Object.assign({}, prof, {createdAt: fn.serverTimestamp()}))
+          : caroTimeout(fn.getDoc(userRef), 6000, 'signup-resume-get').then(function(s){
+              var d=(s&&s.exists&&s.exists())?(s.data()||{}):{}; var f=Object.assign({}, prof); if(!d.createdAt) f.createdAt=fn.serverTimestamp(); return f;
+            }, function(){ return Object.assign({}, prof); });
+        return fullP.then(function(full){ return caroTimeout(fn.setDoc(userRef, full, {merge:true}).then(function(){ caroClearPendingProfile(uid); }), 15000, 'signup-profile'); })
+          .catch(function(e){ console.warn('[가입] 회원 정보 저장이 늦어짐 — 연결되면 자동으로 저장', e&&(e.code||e.message)); })
+          .then(function(){
           if(!license||typeof window.FB_CALL!=='function') return;
-          return window.FB_CALL('saveLicense',{number:license, name:name, birth:birth||''}).then(function(r){
+          return caroTimeout(window.FB_CALL('saveLicense',{number:license, name:name, birth:birth||''}), 25000, 'signup-license').then(function(r){
             signupLic=(r&&r.license)?caroNormLicense(r.license,{name:name,birth:birth}):null;
           }).catch(function(e){
             signupLic=null; console.warn('면허 저장 실패', e&&e.code);
@@ -1659,9 +1730,13 @@ function handleSignup(){
       .then(signupDone)
       .catch(function(e){
         var msg='가입 중 오류가 발생했습니다.';
-        if(e.code==='auth/email-already-in-use') msg='이미 가입된 이메일입니다. 로그인 화면에서 로그인해 주세요.';
-        else if(e.code==='auth/weak-password')   msg='비밀번호가 너무 단순합니다.';
-        else if(e.code==='auth/network-request-failed') msg='네트워크 연결을 확인해 주세요.';
+        var code=(e&&e.code)||'';
+        if(code==='auth/email-already-in-use') msg='이미 가입된 이메일입니다. 로그인 화면에서 로그인하거나 비밀번호 찾기를 이용해 주세요.';
+        else if(code==='auth/weak-password'||code==='auth/password-does-not-meet-requirements') msg='비밀번호 규칙(영문 대문자·숫자·특수문자 포함 8자 이상)에 맞게 다시 입력해 주세요.';
+        else if(code==='auth/network-request-failed') msg='네트워크 연결을 확인해 주세요.';
+        else if(code==='caro/timeout') msg='인터넷이 느려 가입이 늦어지고 있어요. 연결이 좋은 곳에서 같은 이메일·비밀번호로 다시 눌러 주세요.';
+        else if(code==='auth/too-many-requests') msg='시도가 많아 잠시 막혔어요. 몇 분 뒤 다시 시도해 주세요.';
+        else if(code==='auth/invalid-email') msg='이메일 주소 형식을 확인해 주세요.';
         else if(e.code==='auth/credential-already-in-use' || e.code==='auth/provider-already-linked') msg='이미 가입된 이메일입니다. 로그인 화면에서 로그인해 주세요.';
         else if(e.code==='auth/requires-recent-login') msg='인증 시간이 지났습니다. 휴대폰 인증을 다시 진행해 주세요.';
         signupFail(msg);
@@ -1687,7 +1762,20 @@ function handleSignup(){
   }).catch(function(){ signupFail(); });
 }
 
-/* 아이디 중복 확인 */
+/* ★[v110.99] 가입 완료 → '시작하기' : 방금 만든 계정으로 바로 로그인 (예전엔 로그인 화면에서 이메일·비밀번호를 다시 쳐야 했다) */
+function caroStartAfterSignup(){
+  var c=window.__caroSignupCred; window.__caroSignupCred=null;
+  if(c && c.id && c.pw && Date.now()-c.at < 30*60*1000){
+    goTo('login-screen', true);
+    setTimeout(function(){
+      var i=document.getElementById('login-id'), p=document.getElementById('login-pw');
+      if(i && p){ i.value=c.id; p.value=c.pw; try{ handleLogin(); }finally{ p.value=''; } }
+    }, 250);
+    return;
+  }
+  goTo('login-screen');
+}
+window.caroStartAfterSignup=caroStartAfterSignup;
 /* 아이디 중복 확인 */
 function checkDuplicate(){
   var email=val('su-email').toLowerCase();
@@ -1716,7 +1804,9 @@ function checkDuplicate(){
     hint.style.color='#1d7a3a'; return;
   }
   hint.textContent='확인 중...'; hint.style.color='#888';
-  fn.fetchSignInMethodsForEmail(fbAuth, email)
+  /* ★[v110.98] 인터넷이 느리면 '확인 중...' 에서 영원히 멈춰 가입 버튼이 막히던 것 — 8초까지만 기다린다.
+     (이미 있는 이메일인지는 '가입 완료'를 누를 때 서버가 한 번 더 확인한다) */
+  caroTimeout(fn.fetchSignInMethodsForEmail(fbAuth, email), 8000, 'dup-check')
     .then(function(methods){
       if(methods&&methods.length>0){
         hint.textContent='이미 사용중인 이메일입니다.';
@@ -1727,7 +1817,10 @@ function checkDuplicate(){
       }
     })
     .catch(function(e){
-      if(e.code==='auth/invalid-email'){
+      if(e && e.code==='caro/timeout'){
+        hint.textContent='사용 가능한 이메일입니다. (가입할 때 한 번 더 확인해요)';
+        hint.style.color='#1d7a3a';
+      } else if(e.code==='auth/invalid-email'){
         hint.textContent='올바른 이메일 형식으로 입력해 주세요.';
         hint.style.color='#b23a3a';
       } else if(e.code==='auth/network-request-failed'){
@@ -1761,7 +1854,7 @@ function checkFindIdReady(){
   var ph=document.getElementById('find-phone');
   var btn=document.getElementById('find-id-pass-btn');
   if(!btn) return;
-  var ok=nm&&ph&&/^01[0-9]{8,9}$/.test(ph.value.trim())&&!!_findCarrier;
+  var ok=nm&&ph&&/^01[0-9]{8,9}$/.test(ph.value.trim());   /* ★[v110.99] 통신사는 쓰지 않는다 (서버가 이름 + 번호로 찾음) */
   btn.disabled=!ok;
   btn.style.opacity=ok?'1':'.5';
   btn.style.cursor=ok?'pointer':'not-allowed';
@@ -1804,7 +1897,7 @@ function checkFindPwReady(){
   var ph=document.getElementById('find-pw-phone');
   var btn=document.getElementById('find-pw-pass-btn');
   if(!btn) return;
-  var ok=email&&nm&&ph&&/^01[0-9]{8,9}$/.test(ph.value.trim())&&!!_findPwCarrier;
+  var ok=!!email&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);   /* ★[v110.99] 재설정 메일은 이메일만으로 보낸다 */
   btn.disabled=!ok;
   btn.style.opacity=ok?'1':'.5';
   btn.style.cursor=ok?'pointer':'not-allowed';
@@ -1992,6 +2085,21 @@ function handleLogout(){
   try{localStorage.removeItem('caro_auto_login');localStorage.removeItem('caro_auto_id');localStorage.removeItem('caro_auto_pw');}catch(e){}
     closeDrawer(); goTo('main-screen');
   }
+  /* ★[v110.99] 카카오 · 네이버 로그인이 아직 꺼져 있으면 버튼 자체를 숨긴다 (누르면 '준비 중' 만 떠서 고객이 헷갈림) */
+  function caroApplySocialVisibility(){
+    try{
+      var cfg=window.CARO_AUTH_CONFIG||{}; var k=!!(cfg.kakao&&cfg.kakao.enabled), n=!!(cfg.naver&&cfg.naver.enabled);
+      document.querySelectorAll('.kakao-btn').forEach(function(b){ b.style.display=k?'':'none'; });
+      document.querySelectorAll('.naver-btn').forEach(function(b){ b.style.display=n?'':'none'; });
+      document.querySelectorAll('.social-btns').forEach(function(w){
+        var show=k||n; w.style.display=show?'':'none';
+        var pv=w.previousElementSibling; if(pv&&pv.classList.contains('divider')) pv.style.display=show?'':'none';
+        var nx=w.nextElementSibling; if(nx&&nx.classList.contains('divider')) nx.style.display=show?'':'none';
+      });
+    }catch(e){}
+  }
+  window.caroApplySocialVisibility=caroApplySocialVisibility;
+  document.addEventListener('DOMContentLoaded', function(){ setTimeout(caroApplySocialVisibility, 0); setTimeout(caroApplySocialVisibility, 1500); });
   function socialLogin(p){
     /* caro-auth.js 가 켜져 있으면 실제 카카오/네이버 로그인으로 위임 */
     if(typeof window.caroSocialLogin==='function') return window.caroSocialLogin(p);
@@ -2529,6 +2637,7 @@ function handlePayment(){
     showToast('예약 정보가 올바르지 않습니다. 다시 시도해 주세요.'); return;
   }
   var bookNo='CR'+Date.now().toString().slice(-8);
+  if(typeof TossPayments!=='function'){ showToast('결제 모듈을 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'); return; }   /* ★[v110.98] 토스 스크립트를 async 로 바꿈 — 아직 못 받았으면 멈추지 않고 안내 */
   var tossPayments=TossPayments((window.CARO_CONFIG&&CARO_CONFIG.TOSS_CLIENT_KEY)||'');   /* ★[v106] 예비 테스트키 제거 */   /* ★ caro-config.js 에서 한 곳 관리 */
 /* 결제 전 데이터 localStorage에 저장 */
   try{
@@ -2788,14 +2897,30 @@ window.sendDeviceCommand = sendDeviceCommand;
       badge.style.color = '#1d7a3a';
       badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#1d7a3a;box-shadow:0 0 6px rgba(29,122,58,.7);"></span> 디바이스 온라인';
     } else if(status === 'offline'){
-      badge.style.background = 'rgba(120,120,120,.1)';
-      badge.style.color = '#888';
-      var timeStr = lastSeen ? '· ' + fmtRelativeTime(lastSeen) : '· 응답 없음';
-      badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#888;"></span> 오프라인 ' + timeStr;
+      /* ★[v110.100] 차가 지하처럼 통신이 약한 곳에 있어도 블루투스 스마트키로 열고 잠글 수 있으면 그렇게 알린다 ('오프라인' 만 보이면 고객은 아무것도 안 되는 줄 안다) */
+      var bleOk = false; try{ bleOk = !!(window.caroBleUsable && window.caroBleUsable()); }catch(e){}
+      if(bleOk){
+        badge.style.background = 'rgba(24,25,28,.07)';
+        badge.style.color = '#18191c';
+        badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#18191c;"></span> 차량 통신 약함 · 블루투스로 열고 잠가요';
+      } else {
+        badge.style.background = 'rgba(120,120,120,.1)';
+        badge.style.color = '#888';
+        var timeStr = lastSeen ? '· ' + fmtRelativeTime(lastSeen) : '· 응답 없음';
+        badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#888;"></span> 오프라인 ' + timeStr;
+      }
     } else {
-      badge.style.background = 'rgba(178,58,58,.08)';
-      badge.style.color = '#b23a3a';
-      badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#b23a3a;"></span> 디바이스 미등록';
+      /* ★[v110.100] 휴대폰 통신이 안 돼 차량 상태를 못 물어본 경우에도 여기로 온다 → 받아 둔 스마트키가 있으면 '미등록' 대신 블루투스 안내 */
+      var bleOk2 = false; try{ bleOk2 = !!(window.caroBleUsable && window.caroBleUsable()); }catch(e){}
+      if(bleOk2){
+        badge.style.background = 'rgba(24,25,28,.07)';
+        badge.style.color = '#18191c';
+        badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#18191c;"></span> 블루투스로 열고 잠가요';
+      } else {
+        badge.style.background = 'rgba(178,58,58,.08)';
+        badge.style.color = '#b23a3a';
+        badge.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#b23a3a;"></span> 디바이스 미등록';
+      }
     }
   }
 
@@ -2811,6 +2936,7 @@ window.sendDeviceCommand = sendDeviceCommand;
         if(stopped||!d) return;
         if(!d.found){ updateBadge('unknown'); return; }
         try{ window.CARO_DEVICE_MAP=window.CARO_DEVICE_MAP||{}; if(r.car&&r.car.id!=null&&d.deviceId) window.CARO_DEVICE_MAP[String(r.car.id)]=d.deviceId; }catch(e){}
+        try{ window.__caroDevSt={ bookNo:r.bookNo, online:!!d.online, parked:!!d.parked, lastSeen:d.lastSeen||null, at:Date.now() }; }catch(e){}   /* ★[v110.100] 블루투스 스마트키(caro-ble v1.2)가 '차가 통신되는지' 를 여기서 본다 */
         updateBadge(d.online?'online':'offline', d.lastSeen?new Date(d.lastSeen):null);
         try{
           var cid=r.car?r.car.id:null;
@@ -4997,11 +5123,28 @@ function selectCarrier(btn,carrier){
 
 function onPhoneInput(){ checkPassReady(); }
 
+/* ★[v110.99] 실제 본인인증(문자 · PASS)이 꺼져 있을 때 : 인증번호를 화면에 그냥 보여 주던 '가짜 인증' 을 없애고 정보만 받는다
+   (caro-auth.js 에서 phoneAuth / pass 를 켜면 자동으로 원래 인증 화면으로 돌아간다) */
+function caroSimpleVerify(){ return !(typeof window.caroAuthActive==='function' && window.caroAuthActive()); }
+function caroApplySimpleVerifyUI(){
+  try{
+    if(!caroSimpleVerify()) return;
+    var st=document.getElementById('signup-step2'); if(!st) return;
+    var h=st.querySelector('.step-heading'); if(h){ h.removeAttribute('data-i18n'); h.textContent='본인 정보'; }
+    var info=h && h.nextElementSibling; if(info && /PASS/.test(info.textContent)) info.innerHTML='이름 · 생년월일 · 휴대폰 번호를 정확히 적어 주세요.<br>운전면허 확인과 차량 이용 계약에 쓰입니다.';
+    st.querySelectorAll('.carrier-btn').forEach(function(b){ var g=b.closest('.input-group'); if(g) g.style.display='none'; });
+    var pb=document.getElementById('pass-auth-btn'); if(pb && !_passVerified) pb.textContent='확인 · 다음 단계로';
+    var dot=document.querySelector('#step2-dot small'); if(dot){ dot.removeAttribute('data-i18n'); dot.textContent='본인정보'; }
+    checkPassReady();
+  }catch(e){}
+}
+window.caroApplySimpleVerifyUI=caroApplySimpleVerifyUI;
+document.addEventListener('DOMContentLoaded', function(){ setTimeout(caroApplySimpleVerifyUI, 0); setTimeout(caroApplySimpleVerifyUI, 1500); });
 function checkPassReady(){
   var phone=document.getElementById('su-phone');
   var btn=document.getElementById('pass-auth-btn');
   if(!btn) return;
-  var ok=phone&&/^01[0-9]{8,9}$/.test(phone.value.trim())&&!!_selectedCarrier;
+  var ok=phone&&/^01[0-9]{8,9}$/.test(phone.value.trim())&&(!!_selectedCarrier||caroSimpleVerify());
   btn.disabled=!ok;
   btn.style.opacity=ok?'1':'.5';
   btn.style.cursor=ok?'pointer':'not-allowed';
@@ -5011,12 +5154,23 @@ function openPassAuth(){
   if(!val('su-phone')||!/^01[0-9]{8,9}$/.test(val('su-phone'))){
     showToast('올바른 휴대폰 번호를 입력해 주세요.'); return;
   }
-  if(!_selectedCarrier){ showToast('통신사를 선택해 주세요.'); return; }
+  if(!_selectedCarrier && !caroSimpleVerify()){ showToast('통신사를 선택해 주세요.'); return; }
 
   /* ★ caro-auth.js: PASS 또는 실제 문자 인증이 켜져 있으면 그쪽으로 (아래 개발용 코드는 실행 안 됨) */
   if(typeof window.caroAuthActive==='function' && window.caroAuthActive()
      && typeof window.caroStartVerification==='function'){
     window.caroStartVerification(); return;
+  }
+  /* ★[v110.99] 실제 인증이 꺼져 있으면 : 화면에 번호를 띄우는 가짜 인증 대신 입력만 확인하고 다음 단계로 */
+  if(caroSimpleVerify()){
+    var _nm=val('su-name'), _bd=val('su-birth');
+    if(!_nm || _nm.replace(/\s/g,'').length<2){ showToast('이름을 정확히 입력해 주세요.'); return; }
+    var _age=caroAgeFromBirth(_bd);
+    if(_age==null){ showToast('생년월일 8자리(YYYYMMDD)를 정확히 입력해 주세요.'); return; }
+    if(_age<21){ showToast('만 21세 이상만 가입할 수 있어요. (현재 만 '+_age+'세)'); return; }
+    _passVerified=true; window._smsVerifiedPhone=val('su-phone');
+    goSignupStep(3);
+    return;
   }
 
   /* 인증번호 6자리 생성 — ※ 개발용. 실서비스 전에는 반드시 CARO_AUTH_CONFIG.phoneAuth 를 켤 것 */
@@ -5911,7 +6065,8 @@ function checkWithdrawalOnLogin(id, onNormal, onWithdrawn, uidArg){
   var uid=uidArg||(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.uid)||'';
   if(!fbReady()||!uid){ onNormal(); return; }
   var fn=window.FB_FN;
-  fn.getDoc(fn.doc(window.FB_DB,'users',uid)).then(function(s){
+  /* ★[v110.98] 인터넷이 나쁘면 이 확인에서 로그인이 멈췄다 — 6초 안에 답이 없으면 그대로 로그인(탈퇴 여부는 서버 규칙이 따로 막는다) */
+  caroTimeout(fn.getDoc(fn.doc(window.FB_DB,'users',uid)), 6000, 'login-withdraw').then(function(s){
     var d=(s&&s.exists&&s.exists())?s.data():null;
     if(!d||!d.withdrawalPending||!d.withdrawnAt){ onNormal(); return; }
     var days=(Date.now()-Date.parse(d.withdrawnAt))/(1000*60*60*24);
@@ -8468,6 +8623,9 @@ window.devUploadAllCars=function(){
            + '더 자세한 안내는 <strong>고객센터 → 카로 이용안내</strong>를 참고해 주세요.';
     }
     if (/예약\s*변경|변경하|시간\s*변경|차종\s*변경/.test(t)) {
+      return '예약 시간 · 차량을 바꾸는 기능은 아직 없어요. ✏️<br><br>'
+           + '▪ 이용 시작 전이면 <strong>[예약 내역] → [취소하기]</strong> 후 다시 예약해 주세요 (취소 시점에 따라 환불 기준이 달라요)<br>'
+           + '▪ 도움이 필요하면 고객센터로 연락해 주세요';
       return '예약 변경 안내드릴게요. ✏️<br><br>'
            + '▪ <strong>변경 가능 시점</strong> — 이용 시작 1시간 전까지<br>'
            + '▪ <strong>변경 항목</strong> — 시간·위치·차종·운전자 추가<br>'
@@ -8908,7 +9066,19 @@ window.devUploadAllCars=function(){
      2. 휴대폰 번호 재설정
   ═══════════════════════════════════════════ */
   function renderPhone(){
-    const phone = STORE.get('phone', '010-****-1234');
+    const _ph = STORE.get('phone', ''); const _up = (typeof userInfo!=='undefined' && userInfo && userInfo.phone) ? String(userInfo.phone).replace(/[^0-9]/g,'') : '';
+    const phone = (_ph && _ph !== '010-****-1234') ? _ph : (_up ? _up.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-****-$3') : '등록된 번호 없음');   /* ★[v110.99] 가짜 기본 번호 010-****-1234 를 보여 주던 것 */
+    /* ★[v110.99] 본인인증이 아직 없으면 : 새 번호 · 통신사를 다 적게 한 뒤에야 '고객센터로 요청하세요' 가 뜨던 것 → 처음부터 안내 */
+    if(typeof caroSimpleVerify==='function' && caroSimpleVerify()){
+      const sp = (window.CARO_CONFIG && CARO_CONFIG.supportPhone) || '010-6872-9807';
+      return `
+      <div class="apd-section">
+        <div class="apd-section-title"><span class="apd-section-title-icon">📱</span>휴대폰 번호 변경</div>
+        <div class="apd-row"><span class="apd-row-label">현재 번호</span><span class="apd-row-value">${phone}</span></div>
+        <p class="apd-section-desc" style="margin-top:12px;">번호를 바꾸려면 본인 확인이 필요해요. 고객센터로 요청해 주시면 바로 바꿔 드릴게요.</p>
+        <a class="apd-btn apd-btn-primary" href="tel:${sp.replace(/[^0-9]/g,'')}" style="display:block;text-align:center;text-decoration:none;margin-top:12px;">고객센터 전화 ${sp}</a>
+      </div>`;
+    }
     return `
       <div class="apd-section">
         <div class="apd-section-title"><span class="apd-section-title-icon">📱</span>휴대폰 번호 변경</div>
@@ -8948,6 +9118,7 @@ window.devUploadAllCars=function(){
 
   function bindPhone(){
     const phoneIn = document.getElementById('apd-phone-new');
+    if(!phoneIn) return;   /* ★[v110.99] 고객센터 안내 화면이면 입력칸이 없다 */
     const btn = document.getElementById('apd-phone-pass');
     const result = document.getElementById('apd-phone-result');
     let selectedCarrier = null;
@@ -8994,17 +9165,17 @@ window.devUploadAllCars=function(){
             <div class="apd-sns-icon ${iconClass}">${icon}</div>
             <div>
               <div class="apd-sns-name">${name}</div>
-              <div class="apd-sns-status ${c?'connected':''}">${c?'✅ 연결됨':'미연결'}</div>
+              <div class="apd-sns-status">미연결</div>
             </div>
           </div>
-          <button class="apd-sns-btn ${c?'connected':''}" data-sns="${key}">${c?'해제':'연결'}</button>
+          <button class="apd-sns-btn" data-sns="${key}" style="opacity:.55;">준비 중</button>
         </div>
       `;
     }
     return `
       <div class="apd-section">
         <div class="apd-section-title"><span class="apd-section-title-icon">🔗</span>SNS 간편 로그인 연동</div>
-        <p class="apd-section-desc">연동된 계정으로 간편하게 로그인할 수 있습니다.</p>
+        <p class="apd-section-desc">카카오 · 네이버 · 구글 · 애플 간편 로그인 연동은 <strong>준비 중</strong>이에요. 지금은 이메일로 로그인해 주세요.</p>
         ${row('kakao', '카카오', 'K', 'kakao')}
         ${row('naver', '네이버', 'N', 'naver')}
         ${row('google', '구글', 'G', 'google')}
@@ -9024,6 +9195,7 @@ window.devUploadAllCars=function(){
     document.querySelectorAll('[data-sns]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.sns;
+        toast('간편 로그인 연동은 준비 중이에요. 지금은 이메일로 로그인해 주세요.', false); return;   /* ★[v110.99] 실제 연동 없이 '연결되었습니다' 만 뜨던 것 */
         const sns = STORE.get('sns', { kakao:false, naver:false, google:false, apple:false });
         sns[key] = !sns[key];
         STORE.set('sns', sns);
@@ -9037,6 +9209,14 @@ window.devUploadAllCars=function(){
      4. 요금제 해지/변경
   ═══════════════════════════════════════════ */
   function renderPlan(){
+    if(!(window.CARO_CONFIG && CARO_CONFIG.FEATURES && CARO_CONFIG.FEATURES.membership)){   /* ★[v110.99] */
+      return `
+      <div class="apd-section">
+        <div class="apd-section-title"><span class="apd-section-title-icon">⏳</span>개인 멤버십은 준비 중이에요</div>
+        <p class="apd-section-desc">지금은 가입된 요금제가 없어서 바꾸거나 해지할 것도 없어요. 결제되는 돈도 없어요.<br>출시되면 공지로 알려 드릴게요.</p>
+        <button class="apd-btn apd-btn-primary" id="apd-plan-goto" style="margin-top:14px;">멤버십 안내 보기</button>
+      </div>`;
+    }
     const current = STORE.get('plan', 'lite');
     function plan(id, name, price, desc){
       return `
@@ -9077,6 +9257,8 @@ window.devUploadAllCars=function(){
   }
 
   function bindPlan(){
+    const go_ = document.getElementById('apd-plan-goto');
+    if(go_){ go_.addEventListener('click', () => { if(typeof goTo==='function') goTo('membership-screen'); }); return; }
     let selected = STORE.get('plan', 'lite');
     document.querySelectorAll('[data-plan]').forEach(el => {
       el.addEventListener('click', () => {
@@ -9208,12 +9390,8 @@ window.devUploadAllCars=function(){
      6. 크레딧
   ═══════════════════════════════════════════ */
   function renderCredit(){
-    const balance = STORE.get('credit', 15000);
-    const history = STORE.get('credit_history', [
-      { date:'2026.05.20', desc:'예약 결제 사용', amount:-5000 },
-      { date:'2026.05.10', desc:'친구 추천 적립', amount:+5000 },
-      { date:'2026.04.15', desc:'신규 가입 적립', amount:+10000 }
-    ]);
+    const balance = STORE.get('credit', 0);              /* ★[v110.99] 가짜 잔액 15,000원 · 가짜 내역 제거 */
+    const history = STORE.get('credit_history', []);
 
     let histHtml = '';
     history.forEach(h => {
@@ -9751,13 +9929,15 @@ window.devUploadAllCars=function(){
     const content = document.querySelector('#account-detail-screen .mpd-content');
     if(!content) return;
 
-    const balance = STORE.get('credit', 15000);
-    const history = STORE.get('credit_history', [
-      { date:'2026.05.25', desc:'차량 대여 적립 (셀토스 4시간)', amount:+2400 },
-      { date:'2026.05.20', desc:'예약 결제 사용', amount:-5000 },
-      { date:'2026.05.10', desc:'친구 추천 적립', amount:+5000 },
-      { date:'2026.04.15', desc:'신규 가입 적립', amount:+10000 }
-    ]);
+    /* ★[v110.99] 크레딧이 아직 안 열렸으면 : 가짜 잔액 15,000원 · 가짜 내역 · 지키지 않는 지급 약속(가입 10,000원 · 대여 5% 등) 대신 '준비 중' */
+    if(!(window.CARO_CONFIG && CARO_CONFIG.FEATURES && CARO_CONFIG.FEATURES.credit)){
+      content.innerHTML = '<div class="apd-credit-box"><div class="apd-credit-label">CARO CREDIT</div><div class="apd-credit-amount">0<small>원</small></div></div>'
+        + '<div class="apd-section"><div class="apd-section-title"><span class="apd-section-title-icon">⏳</span>크레딧은 준비 중이에요</div>'
+        + '<p class="apd-section-desc">지금은 쌓이거나 쓰이는 크레딧이 없어요. 예약 결제는 토스페이먼츠로 바로 진행돼요.<br>크레딧이 열리면 공지로 알려 드릴게요.</p></div>';
+      return;
+    }
+    const balance = STORE.get('credit', 0);
+    const history = STORE.get('credit_history', []);
 
     let histHtml = '';
     history.forEach(h => {
@@ -9904,7 +10084,7 @@ window.devUploadAllCars=function(){
     STORE.set('sns', { kakao:false, naver:false, google:false, apple:false });  // SNS 미연결
     STORE.set('plan', 'lite');  // 기본 요금제 LITE (무료)
     STORE.set('notif', { push:true, email:true, sms:false, marketing:false, night:false });
-    STORE.set('phone', '010-****-1234');  // 마스킹된 기본 번호
+    /* ★[v110.99] 가짜 기본 번호(010-****-1234)를 넣지 않는다 — 실제 번호는 아래 동기화가 채운다 */
 
     // 초기화 완료 플래그
     STORE.set(INIT_KEY, true);
@@ -9929,6 +10109,13 @@ window.devUploadAllCars=function(){
     const content = document.querySelector('#account-detail-screen .mpd-content');
     if(!content) return;
 
+    /* ★[v110.99] 크레딧이 아직 안 열렸으면 '준비 중' (지키지 않는 지급 약속 · 적립률을 보여 주지 않는다) */
+    if(!(window.CARO_CONFIG && CARO_CONFIG.FEATURES && CARO_CONFIG.FEATURES.credit)){
+      content.innerHTML = '<div class="apd-credit-box"><div class="apd-credit-label">CARO CREDIT</div><div class="apd-credit-amount">0<small>원</small></div></div>'
+        + '<div class="apd-section"><div class="apd-section-title"><span class="apd-section-title-icon">⏳</span>크레딧은 준비 중이에요</div>'
+        + '<p class="apd-section-desc">지금은 쌓이거나 쓰이는 크레딧이 없어요. 예약 결제는 토스페이먼츠로 바로 진행돼요.<br>크레딧이 열리면 공지로 알려 드릴게요.</p></div>';
+      return;
+    }
     const balance = STORE.get('credit', 0);
     const history = STORE.get('credit_history', []);
 
