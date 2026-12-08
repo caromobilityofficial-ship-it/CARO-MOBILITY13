@@ -857,7 +857,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.104';
+var CARO_PAGE_VER='110.105';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -3047,6 +3047,70 @@ function trimTails(out,parts,nxt,prv,D){
     out[k]=R; cnt++; });
   return cnt;
 }
+/* ★[v110.105] 도로 맞춤 선의 '옆걸음(갈고리)' 다듬기.
+   12/8 인천공항 2터미널 앞(커피빈 옆) : 선이 위로 8m 올라가다 갑자기 동쪽으로 9m 꺾이고 다시 위로 올라가는 계단(ㄹ 모양 갈고리)이 생겼다.
+   GPS 점은 그 자리에서 부드럽게 올라갔다. 도로 지도(OSRM)가 두 도로를 잇는 짧은 연결 도로를 따라 돌려준 선이었다 — v110.101~104 에도 똑같이 있었다(그날 경로 전체에서 이 한 곳).
+   찾는 모양 : 한쪽으로 45° 넘게 꺾였다가 16m 안에서 반대쪽으로 45° 넘게 꺾여, 처음과 거의 같은 방향(합쳐서 40° 안)으로 이어지는 선 — 옆으로 2m 넘게 건너뛴 것.
+   고친 것 : 그 부분만, 앞뒤 곧은 선에서 이어지는 부드러운 S 자 곡선으로 바꾼다. 선의 첫 점·끝 점은 그대로 둔다(이어진 다른 선과 어긋나지 않게).
+   건드리지 않는 것 : U턴(같은 쪽으로 계속 꺾임) · 되돌아 나온 짧은 가지(합쳐서 40° 넘게 꺾임) · 한 번만 꺾이는 모퉁이 · 점이 4개 미만인 선 · 점이 숫자가 아닌 선. */
+function smoothJogs(line){
+  if(!line||line.length<4) return line;
+  var KY=111320, la0=line[0][0], lo0=line[0][1], kx=KY*Math.cos(la0*0.0174532925), JT=45, JP=16, JN=40, JD=2, i, P=[], changed=false, pass;
+  for(i=0;i<line.length;i++){ var q=line[i]; if(!q||!isFinite(q[0])||!isFinite(q[1])) return line;
+    var x=(q[1]-lo0)*kx, y=(q[0]-la0)*KY, z=P[P.length-1];
+    if(z&&i<line.length-1&&Math.abs(x-z.x)+Math.abs(y-z.y)<0.05) continue;                          /* 거의 같은 자리에 겹친 점은 하나로 본다(끝 점은 남긴다) */
+    P.push({x:x,y:y,o:q}); }                                                                         /* o : 원래 점 — 바꾸지 않은 점은 그대로 돌려줘 이어진 선과 어긋나지 않게 */
+  for(pass=0;pass<8;pass++){
+    var n=P.length, cum=[0], ang=[], tau=[], k, j, found=null;
+    if(n<4) break;
+    for(i=0;i+1<n;i++){ var dx=P[i+1].x-P[i].x, dy=P[i+1].y-P[i].y, l=Math.sqrt(dx*dx+dy*dy); cum.push(cum[i]+l); ang.push(l>0.05?Math.atan2(dy,dx):null); }
+    for(i=0;i<n;i++){ var t=0; if(i>0&&i<n-1&&ang[i-1]!=null&&ang[i]!=null){ t=(ang[i]-ang[i-1])*57.29578; while(t>180) t-=360; while(t<=-180) t+=360; } tau.push(t); }
+    for(k=1;k<n-1&&!found;k++){
+      if(Math.abs(tau[k])<JT) continue;
+      for(j=k+1;j<n-1;j++){
+        if(cum[j]-cum[k]>JP) break;
+        if(Math.abs(tau[j])>=JT&&tau[j]*tau[k]<0){                                                  /* 반대쪽으로 크게 꺾인 첫 자리 */
+          var net=0, w; for(w=k;w<=j;w++) net+=tau[w];
+          if(Math.abs(net)<=JN){ var d=Math.abs(Math.cos(ang[k-1])*(P[j].y-P[k].y)-Math.sin(ang[k-1])*(P[j].x-P[k].x));   /* d : 앞선 방향에서 본 옆으로 건너뛴 거리 */
+            if(d>=JD) found=[k,j,d]; }
+          break; } } }
+    if(!found) break;
+    var K=found[0], J=found[1], dd=found[2], half=Math.max(8,Math.min(24,2.2*dd))/2;                 /* 건너뛴 거리의 2.2배(8~24m)에 걸쳐 완만하게 옮긴다 */
+    var wrap=function(t){ while(t>180) t-=360; while(t<=-180) t+=360; return t; };
+    /* 앞쪽 끝 A : 꺾이기 시작한 점 K 에서 half(m) 거슬러 올라간 자리. 거의 곧게(25° 안) 이어진 변들을 따라서만 올라간다 — 변이 짧아도 완만하게 옮길 수 있다 */
+    var ea=K-1, rem=half, insA=false, A=null;
+    for(;;){ var el=cum[ea+1]-cum[ea];
+      if(el>=rem-0.3){ if(el-rem>0.3){ A={x:P[ea+1].x-(P[ea+1].x-P[ea].x)*rem/el,y:P[ea+1].y-(P[ea+1].y-P[ea].y)*rem/el}; insA=true; } else A=P[ea]; break; }
+      rem-=el; if(ea===0){ A=P[0]; break; }
+      if(ang[ea-1]==null||Math.abs(wrap((ang[ea-1]-ang[K-1])*57.29578))>25){ A=P[ea]; break; }
+      ea--; }
+    /* 뒤쪽 끝 B : 되돌아온 점 J 에서 half(m) 나아간 자리 (같은 방식) */
+    var eb=J, remB=half, insB=false, B=null;
+    for(;;){ var elb=cum[eb+1]-cum[eb];
+      if(elb>=remB-0.3){ if(elb-remB>0.3){ B={x:P[eb].x+(P[eb+1].x-P[eb].x)*remB/elb,y:P[eb].y+(P[eb+1].y-P[eb].y)*remB/elb}; insB=true; } else B=P[eb+1]; break; }
+      remB-=elb; if(eb+1>=n-1){ B=P[n-1]; eb=n-2; break; }
+      if(ang[eb+1]==null||Math.abs(wrap((ang[eb+1]-ang[J])*57.29578))>25){ B=P[eb+1]; break; }
+      eb++; }
+    var uix=Math.cos(ang[ea]), uiy=Math.sin(ang[ea]), uox=Math.cos(ang[eb]), uoy=Math.sin(ang[eb]);   /* 곡선이 A 에서 나가는 방향 · B 로 들어오는 방향 = 그 자리 선의 방향 */
+    var cx=B.x-A.x, cy=B.y-A.y, ch=Math.sqrt(cx*cx+cy*cy), h=Math.max(1,0.4*ch), ns=Math.max(3,Math.min(8,Math.ceil(ch/3)));
+    var c1x=A.x+uix*h, c1y=A.y+uiy*h, c2x=B.x-uox*h, c2y=B.y-uoy*h, mid=[], s;
+    for(s=1;s<=ns;s++){ var u=s/(ns+1), v=1-u, b0=v*v*v, b1=3*v*v*u, b2=3*v*u*u, b3=u*u*u;     /* 세 번째 차수 베지어 곡선 A → B (들어오는 방향 · 나가는 방향으로 이어진다) */
+      mid.push({x:b0*A.x+b1*c1x+b2*c2x+b3*B.x,y:b0*A.y+b1*c1y+b2*c2y+b3*B.y,o:null}); }
+    P=P.slice(0,ea+1).concat(insA?[{x:A.x,y:A.y,o:null}]:[],mid,insB?[{x:B.x,y:B.y,o:null}]:[],P.slice(eb+1));
+    changed=true; }
+  if(!changed) return line;
+  return P.map(function(p){ return p.o?p.o:[la0+p.y/KY,lo0+p.x/kx]; });
+}
+var JOG_N=0;
+function jogParts(parts){
+  var cnt=0, out=parts.map(function(p){
+    if(!p||p.raw||!p.line||p.line.length<4) return p;
+    var l; try{ l=smoothJogs(p.line); }catch(e){ return p; }
+    if(!l||l===p.line||l.length<2) return p;
+    var q={}, k; for(k in p){ if(Object.prototype.hasOwnProperty.call(p,k)) q[k]=p[k]; } q.line=l; cnt++; return q; });
+  JOG_N=cnt;
+  return out;
+}
 /* ★[v110.103] 정차 표시 : 속도 3km/h 이하로 90초 넘게 한 자리(35m 안)에 머문 곳.
    12/8 : 주유소(도로 지도에 없는 곳)에서 2분 선 자리가 선에도 표시에도 없어 '주유소에 간 것' 이 지도에서 보이지 않았다. 점은 2.7초마다 찍히므로 정차 구간의 점들로 위치(가운데 값)와 시작·끝 시각을 구한다 */
 function stopList(rows){
@@ -3122,7 +3186,7 @@ function snapAbsorb(parts){
 function routeDiag(){
   try{
     var r5=function(l){ return (l||[]).map(function(q){ return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]; }); };
-    var res=ROUTE_RES||{segs:[]}, dev=devOf()||'', o={ver:CARO_PAGE_VER,at:new Date().toISOString(),dev:dev,date:selDate||'',stat:ROUTE_STAT||null,snap:{ok:SNAP.ok,fail:SNAP.fail,off:SNAP.off,err:SNAP.lastErr||'',cn:SNAP.cn},segs:[],shown:[]};
+    var res=ROUTE_RES||{segs:[]}, dev=devOf()||'', o={ver:CARO_PAGE_VER,at:new Date().toISOString(),dev:dev,date:selDate||'',stat:ROUTE_STAT||null,jog:JOG_N||0,snap:{ok:SNAP.ok,fail:SNAP.fail,off:SNAP.off,err:SNAP.lastErr||'',cn:SNAP.cn},segs:[],shown:[]};
     var all=[];
     res.segs.forEach(function(s,si){ var k=dev+'|'+String(s[0].sid||s[0].t), e=SNAP.cache[k]||{};
       o.segs.push({k:k,pts:s.map(function(p){ return [Math.round(p.lat*1e6)/1e6,Math.round(p.lng*1e6)/1e6,p.t,(p.v==null?null:Math.round(p.v))]; }),upto:e.upto||0,
@@ -3418,6 +3482,7 @@ function drawRoute(){
   if(!ROUTE_RAW&&SNAP.on){ try{ parts=snapAbsorb(parts); }catch(e){ try{ console.warn('[관제] snapAbsorb',e); }catch(x){} } }   /* ★[v110.77] 같은 길을 지난 약한 선 · GPS 선은 확실한 선 하나로 합친다 */
   if(!ROUTE_RAW&&SNAP.on) for(var bi=0;bi+1<res.segs.length;bi++){ var bl=snapBridge(res.segs[bi][res.segs[bi].length-1],res.segs[bi+1][0]); if(bl&&bl.length>=2) parts.push({line:bl,est:true}); }   /* 구간 사이(터널 등)는 도로를 따라 점선으로 */
   if(ROUTE_RAW){ var raw=RR.filter(function(t){return t.lat!=null&&t.lng!=null;}).sort(function(a,b){return toMs(a.ts)-toMs(b.ts);}).map(function(t){return [Number(t.lat),Number(t.lng)];}); parts=raw.length>=2?[{line:raw,est:false,raw:true}]:[]; }
+  if(!ROUTE_RAW&&SNAP.on){ try{ parts=jogParts(parts); }catch(e){ try{ console.warn('[관제] jogParts',e); }catch(x){} } }   /* ★[v110.105] 도로 지도가 돌려준 선의 '옆걸음(갈고리)' 을 부드럽게 편다 — 속도 색으로 나누기 전에 */
   var segs=parts.map(function(p){ return p.line; });
   /* 하루 종일 정차(이동 없음) → 선 대신 머문 위치 하나만 */
   var stay=null;
