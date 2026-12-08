@@ -657,7 +657,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
     <button class="ntab on" id="nt-live" onclick="switchView('live')">실시간 관제</button>
     <button class="ntab" id="nt-ops" onclick="switchView('ops')">운영 관리</button>
   </div>
-  <span class="sync off" id="sync">CONNECTING…</span><span id="pver" title="이 화면의 버전" style="font-size:11px;color:var(--muted);letter-spacing:.5px;white-space:nowrap;">v110.52</span>
+  <span class="sync off" id="sync">CONNECTING…</span><span id="pver" title="이 화면의 버전" style="font-size:11px;color:var(--muted);letter-spacing:.5px;white-space:nowrap;">v…</span>
   <button class="lgout" id="thbtn" onclick="themeToggle()" title="밝은 화면으로 바꾸기">라이트 모드</button>
   <span class="clock" id="clock">--:--:--</span>
   <span class="adm" id="adm">—</span>
@@ -857,7 +857,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.103';
+var CARO_PAGE_VER='110.104';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -2102,7 +2102,7 @@ function spdSplit(parts,segs){
     var runs=[], st=0; for(i=1;i<=B.length;i++){ if(i===B.length||B[i]!==B[st]){ runs.push([st,i-1,B[st]]); st=i; } }
     var len=function(r){ var q, sum=0; for(q=r[0]+1;q<=r[1];q++) sum+=_m(V[q-1],V[q]); return sum; };
     var M=[]; runs.forEach(function(r){ var L=M[M.length-1]; if(L&&(L[2]===r[2]||len(r)<60)) L[1]=r[1]; else M.push(r.slice()); });
-    M.forEach(function(r,ri){ var a=r[0], b=Math.min(V.length-1,r[1]+(ri<M.length-1?1:0)); if(b-a<1) return; out.push({line:V.slice(a,b+1),est:false,pend:!!pt.pend,col:SPD_COL[r[2]]}); });
+    M.forEach(function(r,ri){ var a=r[0], b=Math.min(V.length-1,r[1]+(ri<M.length-1?1:0)); if(b-a<1) return; out.push({line:V.slice(a,b+1),est:false,pend:!!pt.pend,col:SPD_COL[r[2]],_si:pt._si}); });
   });
   return out;
 }
@@ -2967,17 +2967,85 @@ function offChain(lines,D){
     if(!(b>a)) return L;
     var r=[]; for(var w=a;w<=b;w++) r.push([la0+Q[w][1]/KY,lo0+Q[w][0]/kx]); return r; });
 }
+/* ★[v110.104] 토막을 이어 붙이는 기준을 '배열에서 옆자리' 에서 '끝과 시작이 실제로 붙어 있는가' 로 바꾼다.
+   12/8 실차(주유소 갈림길 · 방축로) : 갈림길에서 큰길 선 위로 3.6m 튀어나온 "+" 꼬리가 v110.103 에도 남아 있었다.
+   원인 : snapSeg 가 내놓는 토막 배열은 시간 순서가 아니다 — 도로에 맞춘 토막이 먼저, GPS 로 지난 토막(주유소 안쪽 길 등)이 그 뒤에 따로 쌓인다.
+          v110.103 은 배열에서 바로 옆 토막만 이었기 때문에, 끝점 간격이 0.00m 로 딱 붙어 있는 토막(큰길 → 주유소 길 · 주유소 길 → 큰길)도 이어지지 않고 따로 3m 씩 옮겨져 꼬리가 생겼다.
+   고친 것 : ① 먼저 배열에서 옆 토막 중 붙은 것을 잇고(예전과 같음) ② 남은 끝과 시작은 배열 순서와 상관없이 2.5m 안으로 붙어 있으면 가장 가까운 것끼리 이어 한 줄로 옮긴다(같은 주행 구간 안에서만 · 고리가 되지 않게)
+           ③ 그래도 이어지지 못한 '끝'이 다른 선을 4.5m 이내에서 가로질러 너머로 튀어나와 있으면 끝에서 가장 가까운 교차점에서 잘라낸다(trimTails) — 어떤 이유로 생기든 "+" 꼬리는 그려지지 않는다 */
 function offParts(parts,D){
-  var n=parts.length, out=new Array(n), i=0, KY=111320;
+  var n=parts.length, out=new Array(n), KY=111320, i, j, a, b, q;
   var ok=function(p){ return p&&!p.raw&&p.line&&p.line.length>=2; };
-  var gap=function(a,b){ var kx=KY*Math.cos(a[0]*0.0174532925), dx=(a[1]-b[1])*kx, dy=(a[0]-b[0])*KY; return Math.sqrt(dx*dx+dy*dy); };
-  while(i<n){ var p=parts[i];
-    if(!ok(p)){ out[i]=p?p.line:null; i++; continue; }
-    var j=i; while(j+1<n&&ok(parts[j+1])&&(parts[j]._si===parts[j+1]._si||parts[j]._si==null||parts[j+1]._si==null)&&gap(parts[j].line[parts[j].line.length-1],parts[j+1].line[0])<=2.5) j++;
-    var R; try{ R=offChain(parts.slice(i,j+1).map(function(q){ return q.line; }),D); }catch(err){ R=parts.slice(i,j+1).map(function(q){ return lineOff(q.line,D); }); }
-    for(var k=i;k<=j;k++) out[k]=R[k-i];
-    i=j+1; }
+  var siOk=function(x,y){ return x._si===y._si||x._si==null||y._si==null; };
+  var gap=function(x,y){ var kx=KY*Math.cos(x[0]*0.0174532925), dx=(x[1]-y[1])*kx, dy=(x[0]-y[0])*KY; return Math.sqrt(dx*dx+dy*dy); };
+  var lastOf=function(p){ return p.line[p.line.length-1]; };
+  var nxt=[], prv=[], uf=[]; for(i=0;i<n;i++){ nxt.push(-1); prv.push(-1); uf.push(i); }
+  var find=function(x){ while(uf[x]!==x){ uf[x]=uf[uf[x]]; x=uf[x]; } return x; };
+  var link=function(x,y){ nxt[x]=y; prv[y]=x; uf[find(x)]=find(y); };
+  for(i=0;i+1<n;i++){ if(ok(parts[i])&&ok(parts[i+1])&&siOk(parts[i],parts[i+1])&&gap(lastOf(parts[i]),parts[i+1].line[0])<=2.5) link(i,i+1); }   /* ① 배열에서 바로 옆 */
+  var CS=0.00005, G={}, key=function(la,lo){ return Math.floor(la/CS)+'_'+Math.floor(lo/CS); };       /* ② 순서와 상관없이 붙은 끝 · 시작 */
+  for(j=0;j<n;j++){ if(!ok(parts[j])||prv[j]>=0) continue; var s0=parts[j].line[0], k0=key(s0[0],s0[1]); (G[k0]||(G[k0]=[])).push(j); }
+  var C=[];
+  for(i=0;i<n;i++){ if(!ok(parts[i])||nxt[i]>=0) continue; var e=lastOf(parts[i]), ci=Math.floor(e[0]/CS), cj=Math.floor(e[1]/CS);
+    for(a=-1;a<=1;a++) for(b=-1;b<=1;b++){ var Lc=G[(ci+a)+'_'+(cj+b)]; if(!Lc) continue;
+      for(q=0;q<Lc.length;q++){ j=Lc[q]; if(j===i||!siOk(parts[i],parts[j])) continue; var g=gap(e,parts[j].line[0]); if(g<=2.5) C.push([g,Math.abs(i-j),i,j]); } } }
+  C.sort(function(x,y){ return (x[0]-y[0])||(x[1]-y[1])||(x[2]-y[2])||(x[3]-y[3]); });
+  C.forEach(function(c){ var x=c[2], y=c[3]; if(nxt[x]>=0||prv[y]>=0||find(x)===find(y)) return; link(x,y); });
+  for(i=0;i<n;i++){ var p=parts[i];
+    if(!ok(p)){ out[i]=p?p.line:null; continue; }
+    if(prv[i]>=0) continue;                                                                           /* 사슬의 머리에서만 시작 */
+    var ids=[], x=i; while(x>=0){ ids.push(x); x=nxt[x]; }
+    var R; try{ R=offChain(ids.map(function(w){ return parts[w].line; }),D); }catch(err){ R=ids.map(function(w){ return lineOff(parts[w].line,D); }); }
+    for(q=0;q<ids.length;q++) out[ids[q]]=R[q]; }
+  try{ trimTails(out,parts,nxt,prv,D); }catch(err2){ try{ console.warn('[관제] trimTails',err2); }catch(x2){} }
   return out;
+}
+/* ★[v110.104] 마지막 안전장치 : 이어지지 못한 선의 '끝'이 다른 선을 가로질러 4.5m 안쪽에서 너머로 튀어나와 있으면, 가로지르는 자리에서 잘라낸다.
+   · 이어진 쪽 끝(사슬 안쪽)은 건드리지 않는다 · 같은 줄끼리는 보지 않는다 · 거의 나란한 선(20° 안)은 가로지른 것으로 치지 않는다 · 남는 선이 한 점(20cm 미만)으로 줄어들면 자르지 않는다
+   · 잘라내는 길이는 최대 4.5m (옮긴 거리 3m 의 1.5배) 라서 실제로 간 길을 지우지 않는다 */
+function trimTails(out,parts,nxt,prv,D){
+  var idx=[], i, q, KY=111320, TMAX=Math.max(2.5,D*1.5), TMIN=0.5, SIN=0.34;
+  for(i=0;i<parts.length;i++){ var p=parts[i]; if(p&&!p.raw&&p.line&&p.line.length>=2&&out[i]&&out[i].length>=2) idx.push(i); }
+  if(idx.length<2) return 0;
+  var la0=out[idx[0]][0][0], lo0=out[idx[0]][0][1], kx=KY*Math.cos(la0*0.0174532925), XY={}, BB={};
+  idx.forEach(function(k){ var L=out[k], A=[], x0=1e18, x1=-1e18, y0=1e18, y1=-1e18;
+    for(q=0;q<L.length;q++){ var x=(L[q][1]-lo0)*kx, y=(L[q][0]-la0)*KY; A.push([x,y]); if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; if(y>y1) y1=y; }
+    XY[k]=A; BB[k]=[x0,y0,x1,y1]; });
+  var cutAt=function(k,rev){                     /* 줄 k 의 한쪽 끝(rev=true 면 시작쪽)에서 가로지르는 자리를 찾는다 → {n:남길 점 수, x, y} 또는 null */
+    var A=XY[k], P=rev?A.slice().reverse():A, m=P.length, walked=0, best=null, c, e;
+    for(c=m-1;c>=1&&walked<TMAX;c--){
+      var a=P[c-1], b=P[c], sx=b[0]-a[0], sy=b[1]-a[1], sl=Math.sqrt(sx*sx+sy*sy); if(sl<1e-9) continue;
+      var bx0=Math.min(a[0],b[0])-0.01, bx1=Math.max(a[0],b[0])+0.01, by0=Math.min(a[1],b[1])-0.01, by1=Math.max(a[1],b[1])+0.01;
+      for(e=0;e<idx.length;e++){ var j=idx[e]; if(j===k) continue; var bb=BB[j]; if(bb[2]<bx0||bb[0]>bx1||bb[3]<by0||bb[1]>by1) continue;
+        var U=XY[j], r;
+        for(r=0;r+1<U.length;r++){ var u0=U[r], u1=U[r+1];
+          if(Math.max(u0[0],u1[0])<bx0||Math.min(u0[0],u1[0])>bx1||Math.max(u0[1],u1[1])<by0||Math.min(u0[1],u1[1])>by1) continue;
+          var vx=u1[0]-u0[0], vy=u1[1]-u0[1], vl=Math.sqrt(vx*vx+vy*vy); if(vl<1e-9) continue;
+          var den=sx*vy-sy*vx; if(Math.abs(den)/(sl*vl)<SIN) continue;                              /* 거의 나란하면 가로지른 것이 아니다 */
+          var t=((u0[0]-a[0])*vy-(u0[1]-a[1])*vx)/den, w=((u0[0]-a[0])*sy-(u0[1]-a[1])*sx)/den;
+          if(t<=0||t>=1||w<0||w>1) continue;
+          var dEnd=walked+(1-t)*sl; if(dEnd<TMIN||dEnd>TMAX) continue;
+          if(!best||dEnd<best.d) best={d:dEnd,c:c,x:a[0]+t*sx,y:a[1]+t*sy}; } }
+      if(best) break;                                                                                 /* 끝에서 가장 가까운 교차점에서 자른다(여러 선이 겹친 곳에서 실제 길을 너무 많이 자르지 않는다) */
+      walked+=sl; }
+    if(!best) return null;
+    return {n:best.c,x:best.x,y:best.y}; };
+  var jobs=[];
+  idx.forEach(function(k){
+    if(prv[k]<0){ var cs=cutAt(k,true); if(cs) jobs.push([k,true,cs]); }
+    if(nxt[k]<0){ var ce=cutAt(k,false); if(ce) jobs.push([k,false,ce]); } });
+  var cnt=0, per={};
+  jobs.forEach(function(jb){ (per[jb[0]]||(per[jb[0]]={}))[jb[1]?'s':'e']=jb[2]; });      /* 한 줄의 양쪽 끝을 함께 처리한다(번호가 밀리지 않게) */
+  Object.keys(per).forEach(function(ks){ var k=+ks, L=out[k], m=L.length, o=per[k], lo=0, hi=m-1, head=null, tail=null, R=[], z;
+    if(o.s){ lo=m-o.s.n; head=[la0+o.s.y/KY,lo0+o.s.x/kx]; }                                          /* 시작쪽 : 뒤집어 본 번호 n → 원래 번호 m−n 부터 남긴다 */
+    if(o.e){ hi=o.e.n-1; tail=[la0+o.e.y/KY,lo0+o.e.x/kx]; }                                          /* 끝쪽 : 번호 n−1 까지 남긴다 */
+    if(hi<lo) return;                                                                                 /* 줄이 너무 짧아 양쪽이 겹치면 자르지 않는다 */
+    if(head) R.push(head); for(z=lo;z<=hi;z++) R.push(L[z]); if(tail) R.push(tail);
+    if(R.length<2) return;
+    var plen=0; for(z=1;z<R.length;z++){ var dxx=(R[z][1]-R[z-1][1])*kx, dyy=(R[z][0]-R[z-1][0])*KY; plen+=Math.sqrt(dxx*dxx+dyy*dyy); }
+    if(plen<0.2) return;                                                                              /* 거의 한 점만 남으면 자르지 않는다 */
+    out[k]=R; cnt++; });
+  return cnt;
 }
 /* ★[v110.103] 정차 표시 : 속도 3km/h 이하로 90초 넘게 한 자리(35m 안)에 머문 곳.
    12/8 : 주유소(도로 지도에 없는 곳)에서 2분 선 자리가 선에도 표시에도 없어 '주유소에 간 것' 이 지도에서 보이지 않았다. 점은 2.7초마다 찍히므로 정차 구간의 점들로 위치(가운데 값)와 시작·끝 시각을 구한다 */
