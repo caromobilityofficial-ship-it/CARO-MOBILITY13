@@ -823,6 +823,14 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
           <button class="cb sm" onclick="parkCmd()"><span data-ico="wrench" data-s="16"></span>주차 절전</button>
           <button class="cb sm" onclick="inVCmd()"><span data-ico="wrench" data-s="16"></span>입력 문턱</button>
         </div>
+        <div class="cgl">연료 · 주행거리 읽기 (차량 CAN · OBD)</div>
+        <div id="canbox" style="font-size:12.5px;line-height:1.7;color:var(--muted,#9aa3b2);padding:2px 14px 10px">차량을 선택하세요</div>
+        <div class="cg2" style="padding-bottom:14px">
+          <button class="cb sm" onclick="canOnCmd()"><span data-ico="check" data-s="16"></span>읽기 켜기</button>
+          <button class="cb sm" onclick="canOffCmd()"><span data-ico="wrench" data-s="16"></span>읽기 끄기</button>
+          <button class="cb sm" onclick="canObdCmd()"><span data-ico="wrench" data-s="16"></span>OBD 시험</button>
+          <button class="cb sm" onclick="canSniffCmd()"><span data-ico="wrench" data-s="16"></span>CAN 신호 확인</button>
+        </div>
       </div>
     </div>
     <div class="card">
@@ -857,7 +865,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.110';
+var CARO_PAGE_VER='110.111';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1555,6 +1563,8 @@ function renderDiag(v){
     /* ★[v110.17] GPS 수신 상태 : 위성으로 잡은 위치인지, 모듈을 몇 번 다시 시작시켰는지, 안테나 신호 */
     ['GPS 수신', (typeof v.gfix==='number')?('<span class="'+((v.gfix>=2&&v.gfix<=4)?'g':'r')+'">'+(({0:'위성 없음',1:'추측항법만',2:'2D',3:'3D',4:'위성+관성',5:'시각만'})[v.gfix]||v.gfix)+'</span>'
         +((typeof v.gWd==='number'&&v.gWd>0)?(' · 재시작 '+v.gWd+'회'):'')+((typeof v.gAgc==='number'&&v.gAgc>=0)?(' · 증폭 '+Math.round(v.gAgc/81.91)+'%'):'')+((typeof v.rtPend==='number'&&v.rtPend>40)?(' · 밀린 경로 '+v.rtPend+'점'):'')+(v.gCfg===1?' · 위성 4종(GPS·갈릴레오·베이더우·QZSS)':(v.gCfg===-1?' · 위성 기본(GPS·글로나스)':''))+((v.gSky!=null)?(' · 신호 센 위성 '+v.gSky+'개'):'')+(v.gWeak?(v.gsrc==='wifi'?(' · <span class="b">하늘이 안 보이는 곳 — 주변 공유기 '+(v.wfUsed||0)+'개로 잰 위치 사용 중'+(v.wfAcc?(' (약 ±'+Math.round(v.wfAcc)+'m)'):'')+'</span>'):' · <span class="r">하늘이 안 보이는 곳(실내·지하·건물 틈) — GPS 가 반사 신호로 계산해 수십~100m 틀릴 수 있어, 마지막으로 믿을 만했던 자리에 고정해 둠 (이 근처 공유기를 아직 못 배움)</span>'):'')+((v.wfN!=null)?(' · 기억한 공유기 '+v.wfN+'개(지금 '+(v.wfSeen||0)+'개 들림)'):'')+((typeof v.gDiff==='boolean')?(v.gDiff?' · <span class="g">보정 신호 사용 중</span>':' · 보정 신호 없음'):'')+((typeof v.gaOn==='boolean')?(' · 위치 고정 '+(v.gaOn?('켜짐(평균 '+(v.gaN||0)+'회)'):'꺼짐(이동 중·자리 잡는 중)')+((v.gaRel>0)?(' · 풀림 '+v.gaRel+'회('+(({1:'속도',2:'멀어짐',3:'서행'})[v.gaWhy]||'—')+')'):' · 풀림 0회')+((v.gaFix>0)?(' · 바로잡음 '+v.gaFix+'회'):'')+((v.gaD!=null&&v.gaD>=10)?(' · <span class="r">고정 위치와 GPS 가 '+Math.round(v.gaD)+'m 다름(바로잡는 중)</span>'):'')):'')   /* ★[v110.21] 정차 위치 고정 상태 */):'<span class="gd">—</span>'],   /* ★[v110.19] gCfg = 위성군 설정 결과 */
+    /* ★[v110.111] 차량 CAN 읽기(연료량 · 주행거리) 켜짐/꺼짐 · 통신 상태 · 마지막 읽음 */
+    ['연료 · 주행거리 읽기', canRowTxt_(v)],
     ['자이로(충격)', (typeof v.heading==='number')?'<span class="g">정상</span>':'<span class="r">응답없음</span>'],
     ['펌웨어', '<span class="gd">'+esc(v.fw||'—')+'</span>'+(v.ota?(' · 원격 업데이트: '+esc(v.ota)):'')+(repModeTxt(v)?' · <span class="'+(((v.repLv!=null)?v.repLv:2)===2?'r':'y')+'">'+repModeTxt(v)+((typeof v.rep400==='number'&&v.rep400>0)?(' · 서버 거부 '+v.rep400+'회'):'')+'</span>':'')],   /* ★[v110.23] ★[v110.32] ★[v110.100] */
     ['기기 상태', (typeof v.uptime==='number')?('<span class="gd">켜진 지 '+upTxt(v.uptime)+(v.rst?(' · 켜진 까닭 : '+esc(rstTxt(v.rst))):'')+'</span>'):'<span class="gd">—</span>'],   /* ★[v110.100] */
@@ -1608,7 +1618,7 @@ function renderDiag(v){
   if(v.station) rows.push(['가까운 거점', '<span class="'+(v.station.d>v.station.s.radiusM?'y':'g')+'">'+esc(v.station.s.name)+' '+Math.round(v.station.d)+'m'+(v.station.d>v.station.s.radiusM?' (거점 밖)':' (거점 안)')+'</span>']);
   var rv=resvOf(v); rows.push(['현재 예약', rv?('<span class="'+(rv.live==='반납지연'?'y':'g')+'">'+esc(rv.live)+' · '+esc(caroPii.name(rv.user))+(rv.phone?' '+caroPii.span('phone',rv.phone,{col:'reservations',id:rv.no}):'')+' · ~'+new Date(rv.eMs).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+'</span>'):'<span class="gd">없음</span>']);
   try{ immDraw(v); }catch(e){}
-  try{ pwrDraw(v); }catch(e){}   /* ★[v110.91] 정비 탭 전원 · 배터리 */   /* ★[v110.42] 시동 차단 칸(상태 · 안내) */
+  try{ pwrDraw(v); }catch(e){} try{ canDraw(v); }catch(e){}   /* ★[v110.91] 정비 탭 전원 · 배터리 */   /* ★[v110.42] 시동 차단 칸(상태 · 안내) */
   var hab=$('hazackbtn'); if(hab) hab.style.display=v.hazUnknown?'':'none';   /* [v9.7] 단말이 비상등 상태를 모를 때만 확인 버튼 */
   /* ★[v110.42] 진단 표는 오른쪽 '진단' 탭 안에 둔다 (v110.23 의 '지도 아래로 옮기기' 는 없앰) */
    DIAG_LAST=v; $('diagt').innerHTML=diagHtml(rows);
@@ -2006,7 +2016,7 @@ function immDraw(v){ var bx=$('immbox'), st=$('immst'), sub=$('immobst'); if(!bx
   if(sub) sub.textContent=!v?'차량을 선택하세요':((!IDMAP[v.id]?'이 차량에는 연결된 기기가 없습니다':(!v.online?'오프라인 — 명령이 전달되지 않습니다':(on?'시동이 걸리지 않는 상태입니다':((v.acc||v.moving)?'주행 · 시동 중에는 차단할 수 없습니다':'차가 멈춰 있고 시동이 꺼져 있을 때만 실행됩니다'))))
     +(v.hazUnknown?' · 비상등 상태 모름 — 눈으로 확인한 뒤 "비상등 꺼짐 확인"':'')); }
 /* 방금 보낸 명령의 진행 (전송 → 기기 수신 → 완료). 걸린 시간은 이 화면이 진행을 지켜본 명령에만 적는다 */
-var CMD_NM={unlock:'문 열기',lock:'문 잠금',hazard:'비상등',hazard_off:'비상등 끄기',horn:'경적',buzz:'부저',immobilize:'시동 차단',release:'차단 해제',setfloor:'층 보정',resetfloor:'기준 초기화',setinmode:'입력 극성 설정',update:'새 펌웨어 확인',reboot:'재부팅',pwr:'전원 상태',setvcal:'전압 맞추기',setbat:'배터리 문턱',setpark:'주차 절전',setinv:'입력 문턱',batnew:'배터리 교체',wakeat:'예약 깨우기'};
+var CMD_NM={unlock:'문 열기',lock:'문 잠금',hazard:'비상등',hazard_off:'비상등 끄기',horn:'경적',buzz:'부저',immobilize:'시동 차단',release:'차단 해제',setfloor:'층 보정',resetfloor:'기준 초기화',setinmode:'입력 극성 설정',update:'새 펌웨어 확인',reboot:'재부팅',pwr:'전원 상태',setvcal:'전압 맞추기',setbat:'배터리 문턱',setpark:'주차 절전',setinv:'입력 문턱',batnew:'배터리 교체',wakeat:'예약 깨우기',canmode:'CAN 읽기 설정',canobd:'OBD 시험',cansniff:'CAN 신호 확인'};
 var CMDT={}, CMD_LAST=null;
 function cmdProgDraw(f){ var el=$('cmdprog'); CMD_LAST=f||null; if(!el) return;
   if(!f){ el.innerHTML='<div class="h"><span>보낸 명령이 없습니다</span></div>'; return; }
@@ -2332,7 +2342,7 @@ function sendCmd(type,extra){
     function done_(){ if(un)un(); clearTimeout(to); CMD_BUSY[dev+type]=false; }   /* ★어떤 이유로 끝나든 잠금을 반드시 푼다 */
     un=FN.onSnapshot(ref,function(s){ if(!s.exists())return; var d=s.data()||{};
       if(d.status==='acked'){ toast('기기가 명령을 받았습니다 — 실행 중…'); clearTimeout(to); to=setTimeout(function(){ if(un)un(); CMD_BUSY[dev+type]=false; toast('기기가 명령을 받았지만 60초 안에 완료 보고가 없습니다 — 상태를 확인하세요'); },60000); return; }
-      if(d.status==='done'){ if(type==='pwr'&&d.error){ var r_=String(d.error); try{ window.caroAlert(pwrText(r_)); }catch(e){ toast(r_); } } else if(type==='update') toast('기기가 새 펌웨어를 확인합니다 — 진단 탭의 펌웨어 줄을 봐 주세요 (차가 서 있어야 받습니다)'); else toast('기기 실행 완료: '+(/^(setvcal|setbat|setpark|setinv|batnew)$/.test(type)?CMD_NM[type]:type)); done_(); return; }   /* ★[v110.91] 전원 상태는 기기가 적어 준 글을 창으로 */
+      if(d.status==='done'){ if((type==='canobd'||type==='cansniff')&&d.error){ var c_=String(d.error); try{ window.caroAlert((type==='canobd'?'OBD 시험 결과':'CAN 신호 확인')+'\n\n'+canResText_(type,c_)); }catch(e){ toast(c_); } } else if(type==='canmode'){ toast(extra&&extra.value==='0'?'CAN 읽기를 껐습니다 — 기기가 곧 새 상태를 올립니다':'CAN 읽기를 켰습니다 — 엔진이 도는 동안 연료 · 주행거리를 읽습니다'); } else if(type==='pwr'&&d.error){ var r_=String(d.error); try{ window.caroAlert(pwrText(r_)); }catch(e){ toast(r_); } } else if(type==='update') toast('기기가 새 펌웨어를 확인합니다 — 진단 탭의 펌웨어 줄을 봐 주세요 (차가 서 있어야 받습니다)'); else toast('기기 실행 완료: '+(/^(setvcal|setbat|setpark|setinv|batnew)$/.test(type)?CMD_NM[type]:type)); done_(); return; }   /* ★[v110.91] 전원 상태는 기기가 적어 준 글을 창으로 */
       if(d.status==='failed'){
         /* ★예전엔 '만료' 한 가지만 처리해서, 기기가 이유를 붙여 거부해도 화면엔 아무 말이 없다가
            45초 뒤 '기기 응답이 없습니다' 가 떴다 — 통신 문제로 잘못 안내되던 자리. */
@@ -2351,11 +2361,15 @@ function sendCmd(type,extra){
                 : /calibration out of range/.test(e)   ? '보정 폭(±15%)을 벗어났습니다 — 전압선 · 멀티미터 값을 확인하세요'
                 : /floor out of range|out of range/.test(e) ? '층 값이 허용 범위를 벗어났거나 기압계가 준비되지 않았습니다'
                 : /sensor not ready/.test(e)           ? '기압계가 아직 준비되지 않았습니다 — 1~2분 뒤 다시'
+                : /moving - obd test refused/.test(e)  ? '달리는 중에는 OBD 시험을 하지 않습니다 — 차를 세운 뒤 다시 눌러 주세요'   /* ★[v110.111] */
+                : /can mode 0 \(off\)/.test(e)         ? 'CAN 읽기가 꺼져 있어 신호를 볼 수 없습니다 — 먼저 "읽기 켜기" 를 누르세요'
                 : /^use /.test(e)                      ? '값의 형식이 틀렸습니다: '+e
                 : /unknown type/.test(e)               ? '기기가 모르는 명령입니다 — 펌웨어 버전을 확인하세요'
                 : /OTA not supported/.test(e)          ? '이 기기는 USB 로만 펌웨어를 넣습니다 (설계상 원격 갱신 없음)'
                 : '기기가 실행하지 못했습니다: '+(e||'사유 없음');
-        toast(msg); done_(); return; } });
+        toast(msg);
+        if(type==='canobd'&&e&&!/expired|no timestamp|device reset during|moving - obd test refused/.test(e)){ try{ window.caroAlert('OBD 시험 — 실패\n\n'+canResText_(type,e)); }catch(_e){} }   /* ★[v110.111] 못 읽은 까닭(시동 꺼짐 · 답 없음 · 선 확인 등)을 기기가 적어 준다 */
+        done_(); return; } });
     /* ★대기 시간 = 펌웨어 최악 응답(주차 절전 = 명령확인 60s + 낮잠 20s = 80s) + 여유.
        예전 45초는 80초보다 짧아, **주차 중인 정상 차량이 매번 '응답 없음'** 으로 보였다. */
     to=setTimeout(function(){ if(un)un(); CMD_BUSY[dev+type]=false;
@@ -2464,6 +2478,71 @@ function rebootCmd(){
 }
 /* ★[v110.101] 원격 업데이트 : GitHub 의 fw 폴더에 올려 둔 새 펌웨어가 있는지 '지금' 확인하라고 시킨다.
    기기는 원래 켠 뒤 90초 · 그 뒤 1시간마다 스스로 확인한다. 차가 서 있고 시동이 꺼져 있을 때만 받는다(약 10분). */
+/* ═══════════ ★[v110.111] 차량 CAN 읽기 (연료량 · 주행거리) ═══════════
+   펌웨어 FW94 부터는 새 칩도 기본이 '켜짐' 이다(그 전에는 칩을 바꿀 때마다 USB 로 can obdon 을 쳐야 했다). 이 칸은 상태를 보여 주고, 켜기 · 끄기 · 시험을 원격으로 한다.
+   명령(canmode · canobd · cansniff)은 서버 v108.15 이상이 받는다. 기기는 결과 글을 명령 문서의 error 칸에 적는다(성공해도) → OBD 시험 · 신호 확인은 그 글을 창으로 풀어 보여 준다.
+   ※ 연료 · 주행거리가 올라오면 서버가 반납 때 주행 요금(무료 km 를 넘은 만큼)을 계산에 쓴다 → 켜기 · 끄기 전에 확인 창으로 알린다 */
+function canStTxt_(v){
+  if(typeof v.canSt!=='number') return '';
+  var b=(typeof v.canBaud==='number'&&v.canBaud>0)?(' ('+v.canBaud+'k)'):'';
+  return ({0:'준비 중',1:'통신 속도 찾는 중',2:'듣는 중'+b+((typeof v.canFps==='number')?' · 초당 '+v.canFps+'개':''),3:'신호 없음 — CAN 선 · 시동 확인'})[v.canSt]||'';
+}
+function canReadTxt_(v){
+  if(typeof v.obdAge!=='number') return '';
+  if(v.obdAge>=900000) return '켠 뒤 아직 못 읽음 (엔진이 돌아야 읽습니다)';
+  return '마지막 읽음 '+ageWord(v.obdAge)+((typeof v.obdN==='number')?' · 읽은 횟수 '+v.obdN+((v.obdMiss>0)?' · 답 빠짐 '+v.obdMiss:''):'');
+}
+function canRowTxt_(v){
+  var m=v&&v.canMode;
+  if(typeof m!=='number') return '<span class="gd">알 수 없음 — 꺼져 있거나 FW94 이전 펌웨어 (정비 탭에서 켤 수 있음)</span>';
+  if(m===0) return '<span class="y">꺼짐 — 연료 · 주행거리를 읽지 않음 (정비 탭 \'읽기 켜기\')</span>';
+  var t=[m===1?'듣기만 (연료 · 주행거리는 안 읽음)':'켜짐'], st=canStTxt_(v), rd=(m===2)?canReadTxt_(v):'';
+  if(st) t.push(st); if(rd) t.push(rd);
+  var fresh=(m===2&&typeof v.obdAge==='number'&&v.obdAge<120);
+  return '<span class="'+(fresh?'g':(v.canSt===3?'y':'gd'))+'">'+t.join(' · ')+'</span>';
+}
+function canDraw(v){ var b=$('canbox'); if(!b) return;
+  if(!v){ b.textContent='차량을 선택하세요'; return; }
+  if(!IDMAP[v.id]){ b.textContent='이 차량에는 연결된 기기가 없습니다'; return; }
+  var m=v.canMode, L=[];
+  L.push('읽기 : '+(typeof m!=='number'?'알 수 없음 (꺼져 있거나 FW94 이전 펌웨어 — 이전 펌웨어는 꺼진 상태를 알리지 않습니다)':(m===0?'<b style="color:#e5675a">꺼짐</b>':(m===1?'듣기만 (연료 · 주행거리는 안 읽음)':'켜짐 (듣기 + 엔진이 도는 동안 연료 · 주행거리 읽기)'))));
+  var st=(typeof m==='number'&&m>=1)?canStTxt_(v):''; if(st) L.push('통신 : '+st);
+  if(m===2){ var rd=canReadTxt_(v); if(rd) L.push(rd); }
+  var hasV=(typeof v.fuel==='number'||typeof v.odometer==='number'), cur=(m===2&&typeof v.obdAge==='number'&&v.obdAge<600);
+  L.push('연료 '+(typeof v.fuel==='number'?Math.round(v.fuel)+'%':'—')+' · 주행거리 '+(typeof v.odometer==='number'?(Math.round(v.odometer*10)/10).toLocaleString('ko-KR')+' km':'—')+((hasV&&!cur)?' <span style="opacity:.7">(마지막으로 읽은 값 — 지금은 읽는 중이 아님)</span>':''));
+  b.innerHTML=L.join('<br>');
+}
+/* 기기가 error 칸에 적어 준 글 → 사람 말 (OBD 시험 : 읽은 값 · 못 읽은 까닭 / 신호 확인 : 속도 · 초당 개수 · ID 종류) */
+function canResText_(type,e){
+  var t=String(e), L=[], m, i;
+  if(type==='cansniff'){
+    m=/^(\d+)k st(\d) fps(\d+) ids(\d+) err(\d+)/.exec(t);
+    if(m){ L.push('통신 속도 '+(m[1]==='0'?'못 찾음':m[1]+'k')+' · '+(({0:'꺼짐',1:'속도 찾는 중',2:'듣는 중',3:'신호 없음'})[m[2]]||('상태 '+m[2]))+' · 초당 '+m[3]+'개 · ID '+m[4]+'종 · 버스 오류 '+m[5]);
+      L.push(Number(m[3])>0?'→ CAN 선에서 신호가 들어옵니다 (선 연결은 정상)':'→ 신호가 안 들어옵니다 — CAN 선(H · L) 연결과 시동(계기판 ON)을 확인하세요. 진단기 단자는 묻기 전에는 조용한 차도 있으니 "OBD 시험" 도 해 보세요'); }
+    i=t.indexOf(' | '); if(i>0&&t.length>i+3) L.push('ID:길이:받은 수 — '+t.slice(i+3,i+503));
+    return L.length?L.join('\n'):t;
+  }
+  var fm=/연료 (\d+)%/.exec(t), om=/주행거리 ([\d.]+)km/.exec(t);
+  L.push((fm||om)?('→ 읽기 성공 : '+(fm?'연료 '+fm[1]+'%':'연료 못 읽음')+' · '+(om?'주행거리 '+om[1]+' km':'주행거리 못 읽음')):'→ 연료 · 주행거리를 읽지 못했습니다');
+  i=t.indexOf(' | 지원:');
+  L.push('기기 응답 : '+(i>0?t.slice(0,i):t).slice(0,500));
+  if(i>0) L.push('차가 지원하는 항목(PID) :'+t.slice(i+7,i+207));
+  return L.join('\n');
+}
+function canOnCmd(){ var v=selV_(); if(!v) return; if(!IDMAP[v.id]){ toast('이 차량에는 연결된 기기가 없습니다'); return; }
+  caroConfirm('CAN 읽기를 켭니다.\n엔진이 도는 동안 차에 연료량 · 주행거리를 물어봅니다.\n\n※ 주행거리가 올라오면 서버가 반납 때 주행 요금(무료 km 를 넘은 만큼)을 계산에 씁니다. 켤까요?').then(function(ok){ if(!ok) return;
+  sendCmd('canmode',{value:'2'});
+  });
+}
+function canOffCmd(){ var v=selV_(); if(!v) return; if(!IDMAP[v.id]){ toast('이 차량에는 연결된 기기가 없습니다'); return; }
+  caroConfirm('CAN 읽기를 끕니다.\n연료량 · 주행거리가 더 이상 갱신되지 않아, 반납 때 주행 요금이 자동으로 계산되지 않습니다. 끌까요?').then(function(ok){ if(!ok) return;
+  sendCmd('canmode',{value:'0'});
+  });
+}
+function canObdCmd(){ var v=selV_(); if(!v) return; if(!IDMAP[v.id]){ toast('이 차량에는 연결된 기기가 없습니다'); return; }
+  sendCmd('canobd');   /* 시동이 꺼져 있거나 달리는 중이면 기기가 까닭을 적어 거절한다 */
+}
+function canSniffCmd(){ var v=selV_(); if(!v) return; if(!IDMAP[v.id]){ toast('이 차량에는 연결된 기기가 없습니다'); return; } sendCmd('cansniff'); }
 function otaCheckCmd(){
   var v=FLEET.find(function(x){return x.id===selId;}); if(!v){ toast('차량을 먼저 선택'); return; }
   if(v.acc||v.moving){ toast('주행/시동 중에는 받지 않습니다 — 시동을 끄고 다시 눌러 주세요'); return; }
@@ -2563,6 +2642,7 @@ function remap(){
     v.ctx=(typeof d.ctx==='string')?d.ctx:''; v.inPark=(d.inPark===true); v.altErr=num(d.altErr); v.vz=num(d.vz); v.floorConf=num(d.floorConf);
     v.psess=num(d.psess); v.inSec=num(d.inSec); v.pathM=num(d.pathM); v.turn=num(d.turn); v.relOk=(d.relOk===true); v.relE=num(d.relE); v.relN=num(d.relN);
     v.drOk=(d.drOk===true); v.drMode=num(d.drMode); v.drAlign=num(d.drAlign);
+    v.canMode=num(d.canMode); v.canSt=num(d.canSt); v.canBaud=num(d.canBaud); v.canFps=num(d.canFps); v.canIds=num(d.canIds);   /* ★[v110.111] 차량 CAN 읽기 상태 */
     v.gfix=num(d.gfix); v.gWd=num(d.gWd); v.gAgc=num(d.gAgc); v.rtPend=num(d.rtPend); v.gCfg=num(d.gCfg); v.gSky=num(d.gSky); v.wfN=num(d.wfN); v.wfSeen=num(d.wfSeen); v.wfAcc=num(d.wfAcc); v.wfUsed=num(d.wfUsed); v.gWeak=(d.gWeak===true); v.gaHeld=(d.gaHeld===true); v.ota=(typeof d.ota==='string')?d.ota:''; v.gDiff=(typeof d.gDiff==='boolean')?d.gDiff:null; v.gaOn=(typeof d.gaOn==='boolean')?d.gaOn:null; v.gaN=num(d.gaN); v.gaRel=num(d.gaRel); v.gaWhy=num(d.gaWhy); v.gaFix=num(d.gaFix); v.gaD=num(d.gaD);   /* ★[v110.21] */ v.gFusion=(d.gFusion===false)?false:(d.gFusion===true?true:null);
     v.lift=(d.lift===true); v.posAcc=num(d.posAcc); v.hdop=num(d.hdop); v.floorH=num(d.floorH);
     v.roadAlt=num(d.roadAlt); tunTrack(v); v.grade=num(d.grade); v.elev=num(d.elev);   /* 주행 고도(출발점 대비 m)·경사(%)·해발(m) — 층과 별개 */
