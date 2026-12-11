@@ -286,10 +286,10 @@
     var f = window.finishPhotoCapture;
     if(typeof f !== 'function' || f.__cphClose) return;
     var w = function(){ markDone(); close(); var o = f.apply(this, arguments); try{ render(); }catch(e){} return o; };
+    /* 다른 스크립트(caro-live · 블루투스 · 사진 저장)의 표시는 모두 그대로 물려받는다.
+       ★[v110.109] 예전엔 live · 사진 저장 것만 물려받아서 caro-ble 이 이쪽을 못 알아보고 서로 계속 다시 감쌌다 */
+    Object.keys(f).forEach(function(k){ if(k.indexOf('__') === 0) w[k] = f[k]; });
     w.__cphClose = true;
-    /* 다른 스크립트(caro-live · 사진 저장)의 표시는 그대로 둔다 */
-    if(f.__caroLive) w.__caroLive = true;
-    if(f.__caroPhotoWrapped) w.__caroPhotoWrapped = true;
     window.finishPhotoCapture = w;
   }
   /* 방향 사진 보기 창을 닫으면 내 화면도 새로 그린다 */

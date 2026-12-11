@@ -479,9 +479,22 @@
 
   /* ═════════ 4. 저장(하트) ═════════ */
   var FKEY='caro_tv_fav';
-  function favs(){ try{ return JSON.parse(localStorage.getItem(FKEY)||'[]')||[]; }catch(e){ return []; } }
+  /* ★[v110.109] 저장값이 배열이 아니거나(예: {} · 123 · true) 같은 코스가 두 번 들어 있어도 하트가 멈추지 않게 걸러서 읽음.
+     저장소를 못 쓰는 환경(시크릿 모드·차단)에서는 이 화면을 보는 동안만이라도 하트가 유지되게 메모리에 같이 둠 */
+  var _memFav=null, _memOnly=false;
+  function favs(){
+    if(_memOnly && _memFav) return _memFav.slice();
+    var raw;
+    try{ raw=localStorage.getItem(FKEY); }catch(e){ return _memFav ? _memFav.slice() : []; }   /* 저장소를 못 읽는 환경 */
+    try{
+      var a=JSON.parse(raw||'[]'), r=[], seen={};
+      if(!Array.isArray(a)) return [];
+      a.forEach(function(x){ if(typeof x==='string' && !seen[x]){ seen[x]=1; r.push(x); } });
+      return r;
+    }catch(e){ return []; }                                                                       /* 저장값이 깨져 있으면 처음부터 */
+  }
   function isFav(id){ return favs().indexOf(id)>=0; }
-  function toggleFav(id){ var f=favs(), i=f.indexOf(id); if(i>=0) f.splice(i,1); else f.push(id); try{ localStorage.setItem(FKEY,JSON.stringify(f)); }catch(e){} return i<0; }
+  function toggleFav(id){ var f=favs(), i=f.indexOf(id); if(i>=0) f.splice(i,1); else f.push(id); _memFav=f.slice(); try{ localStorage.setItem(FKEY,JSON.stringify(f)); _memOnly=false; }catch(e){ _memOnly=true; } return i<0; }
 
   /* ═════════ 5. CSS ═════════ */
   function css(){

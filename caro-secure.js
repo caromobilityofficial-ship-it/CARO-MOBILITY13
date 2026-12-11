@@ -39,16 +39,28 @@
       .catch(function(){ throw Object.assign(new Error('서버 연결 모듈이 준비되지 않았습니다.'), { code: 'functions/unavailable' }); })
       .then(function(f){ return f(name, data || {}); });
   }
+  /* ★[v110.109] 고객에게 보이는 오류 문구.
+     ① 예전엔 코드가 'functions/not-found' 라서 not-found 가 전부 "서버 기능이 아직 배포되지 않았습니다 (firebase deploy…)" 로 보였다 —
+        서버가 일부러 보내는 "예약을 찾을 수 없습니다." 같은 안내가 가려졌다. 한글 안내는 그대로 보여 주고, 한글이 없을 때(=기능 자체가 없을 때)만 고객용 문구를 쓴다.
+     ② 서버 안쪽 오류는 'INTERNAL' · 'internal' 같은 영어 한 단어만 와서 그대로 보였다 — 한글이 없으면 고객용 문구로 바꾼다.
+     서버가 한글로 보낸 안내(ko)는 어떤 코드든 그대로 보여 준다. */
   function errMsg(e, fallback){
-    var c = (e && e.code) || '';
-    if(/not-found/.test(c) && /function/i.test(c + (e && e.message || ''))) return '서버 기능이 아직 배포되지 않았습니다. (firebase deploy --only functions)';
+    var c = (e && e.code) || '', m = (e && e.message) || '', ko = /[가-힣]/.test(m);
+    if(/not-found/.test(c)){
+      if(ko) return m;
+      try{ console.warn('[caro-secure] 서버 기능을 찾을 수 없음 — 배포 확인 필요 (firebase deploy --only functions)', c, m); }catch(x){}
+      return '서비스를 준비하고 있습니다. 잠시 후 다시 시도해 주세요.';
+    }
     if(/unauthenticated/.test(c)) return '로그인이 필요합니다.';
     if(/permission-denied/.test(c)) return '권한이 없습니다.';
-    if(/already-exists/.test(c)) return (e.message || '이미 예약된 시간입니다.');
-    if(/failed-precondition|invalid-argument|out-of-range/.test(c)) return (e.message || fallback);
+    if(/already-exists/.test(c)) return (ko ? m : '이미 예약된 시간입니다.');
+    if(/failed-precondition|invalid-argument|out-of-range/.test(c)) return (ko ? m : (fallback || '요청을 처리할 수 없습니다.'));
     if(/resource-exhausted/.test(c)) return '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
     if(/unavailable|deadline/.test(c)) return '서버에 연결할 수 없습니다. 네트워크를 확인해 주세요.';
-    return (e && e.message) ? e.message : fallback;
+    if(/internal|unknown|data-loss|aborted|cancelled|unimplemented/.test(c) && !ko){
+      return (typeof navigator !== 'undefined' && navigator.onLine === false) ? '인터넷에 연결되어 있지 않습니다. 네트워크를 확인해 주세요.' : '서버에 일시적인 문제가 있습니다. 잠시 후 다시 시도해 주세요.';
+    }
+    return ko ? m : (fallback || '잠시 후 다시 시도해 주세요.');
   }
   function tossKey(){ return CFG.TOSS_CLIENT_KEY || ''; }   /* ★[v106] 키는 caro-config.js 한 곳에만 (예전 예비 테스트키 제거) */
   function baseUrl(){ return location.href.split('?')[0].split('#')[0]; }
@@ -197,6 +209,9 @@
 
   /* ─────────────── ② 예약 결제: 서버 주문 → 토스 ─────────────── */
   var busy = false;
+  /* ★[v110.109] 결제창(토스)으로 갔다가 '뒤로가기'로 돌아오면 브라우저(특히 아이폰)가 이 화면을 그대로 되살린다 — 이때 토스 쪽 약속(Promise)은 영영 끝나지 않아
+     busy 가 true 로 남아 결제 확인 · 연장 · 취소 단추가 아무 반응이 없었다. 되살려졌을 때만 풀어 준다(처음 열 때는 일어나지 않는 일) */
+  window.addEventListener('pageshow', function(ev){ if(ev && ev.persisted) busy = false; });
   function securePayment(){
     if(busy) return; busy = true;
     var pd = window._payData || {};
@@ -251,11 +266,13 @@
   /* ─────────────── ④ 취소: 서버 환불 ─────────────── */
   function secureCancel(){
     var idx = (typeof window.cancelTargetIdx === 'number') ? cancelTargetIdx : -1;
-    var r = (window.myReservations || [])[idx]; if(!r){ toast('취소할 예약을 찾을 수 없습니다.'); return; }
+    try{ if(typeof window.caroCancelIdx === 'function') idx = window.caroCancelIdx(idx); }catch(x){}   /* ★[v110.109] 창에 보인 예약 번호로 다시 찾는다(그 사이 목록이 바뀌어도 다른 예약을 취소하지 않음) */
+    var r = (window.myReservations || [])[idx];
+    if(!r){ try{ window.cancelTargetIdx = -1; window.__caroCancelBook = null; if(window.closeModal) closeModal('cancel-confirm-modal'); }catch(x){} toast('취소할 예약을 찾을 수 없습니다.'); return; }
     if(busy) return; busy = true;
     toast('취소를 처리하고 있습니다…');
     call('cancelReservation', { bookNo: r.bookNo }).then(function(res){
-      try{ window.cancelTargetIdx = -1; if(window.closeModal) closeModal('cancel-confirm-modal'); }catch(e){}
+      try{ window.cancelTargetIdx = -1; window.__caroCancelBook = null; if(window.closeModal) closeModal('cancel-confirm-modal'); }catch(e){}
       var pct = res && res.refundPct || 0, amt = res && res.refundAmt || 0;
       if(pct > 0 && res && res.manualRefund) toast('예약이 취소되었습니다. 환불 ' + amt.toLocaleString() + '원(' + pct + '%)은 운영팀 확인 후 처리됩니다.');
       else toast(pct > 0 ? ('예약이 취소되었습니다. ' + amt.toLocaleString() + '원(' + pct + '%)이 환불됩니다.') : '예약이 취소되었습니다. (환불 대상 아님)');
@@ -299,6 +316,13 @@
   /* ─────────────── ⑥ 반납: 서버 검증 ─────────────── */
   var origReturn = window.doReturnCar;
   var returning = false;
+  /* ★[v110.109] 반납이 안 됐을 때 반납 버튼을 되돌린다. 예전엔 '반납하기' 로 글자가 바뀌어 금액이 사라졌고, 서버가 이상한 답을 주면 눌리지 않는 채로 남았다 */
+  function resetRetBtn(){
+    try{
+      if(typeof window.caroRetRenderSubmit === 'function'){ window.caroRetRenderSubmit(); return; }
+      var rb = document.getElementById('rtSubmit'); if(rb){ rb.disabled = false; rb.textContent = '반납하기'; }
+    }catch(x){}
+  }
   function secureReturn(){
     if(returning) return; returning = true;
     var r = currentCtrlRes();
@@ -308,7 +332,7 @@
       var extra = window.__caroReturnExtra || {}; window.__caroReturnExtra = null;   /* ★[24차] 체크리스트·반납 사진 */
       return call('completeReturn', Object.assign({ bookNo: r.bookNo, lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy }, extra));
     }).then(function(res){
-      if(!res || !res.returned){ toast('반납 처리 결과를 확인할 수 없습니다. 고객센터로 문의해 주세요.'); return; }
+      if(!res || !res.returned){ resetRetBtn(); toast('반납 처리 결과를 확인할 수 없습니다. 고객센터로 문의해 주세요.'); return; }
       try{ if(window.caroCloseReturnScreen) window.caroCloseReturnScreen(); }catch(e){}
       /* 서버가 반납을 확정(잠금 명령 포함). 화면 정리는 서버 결과 기준으로 */
       finishLocalReturn(r);
@@ -320,7 +344,7 @@
       toast(res.altReturn ? '✅ 반납 완료 — 지정 거점이 아닌 곳이라 탁송료 · 주차비는 운영팀이 확인한 뒤 안내드립니다'   /* ★[v110.92] */
                           : '✅ ' + (res.stationName || '거점') + ' 반납 완료. 이용해 주셔서 감사합니다 🚗');
     }).catch(function(e){
-      try{ var rb=document.getElementById('rtSubmit'); if(rb){ rb.disabled=false; rb.textContent='반납하기'; } }catch(x){}
+      resetRetBtn();
       var m = (e && e.code === 1) ? '위치 권한이 꺼져 있어 반납 위치를 확인할 수 없습니다. 설정에서 위치 권한을 허용해 주세요.'
             : (e && (e.code === 2 || e.code === 3 || e.message === 'nogeo')) ? '현재 위치를 확인할 수 없습니다. 실외에서 잠시 후 다시 시도해 주세요.'
             : errMsg(e, '반납을 처리할 수 없습니다.');

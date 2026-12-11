@@ -613,7 +613,7 @@
       anyToast('📡 휴대폰 통신이 안 되는 곳이에요 — 통신이 되는 곳으로 가면 자동으로 반납돼요. 이 화면을 닫지 마세요');
       waitOnline(15*60000).then(function(ok){
         if(ok){ anyToast('📡 통신이 돌아왔어요 — 반납을 이어서 할게요'); setTimeout(function(){ f.apply(self, args); }, 1200); return; }
-        if(btn){ btn.disabled = false; btn.textContent = '반납하기'; }
+        if(btn){ if(typeof window.caroRetRenderSubmit === 'function') window.caroRetRenderSubmit(); else { btn.disabled = false; btn.textContent = '반납하기'; } }   /* ★[v110.109] 금액이 든 원래 글자로 */
         anyToast('⚠️ 통신이 되는 곳에서 [반납하기]를 다시 눌러 주세요');
       });
     };
@@ -641,7 +641,10 @@
       try{ [4000, 15000].forEach(function(ms){ setTimeout(function(){ var r = activeRes(); var k = r && loadKey(String(r.bookNo)); if(r && !(k && (k.perms & 1))) refresh(r, true); }, ms); }); }catch(e){}
       return out;
     };
-    w.__caroBle = true; if(f.__caroLive) w.__caroLive = true;
+    /* ★[v110.109] 안쪽 겹들의 표식을 모두 물려받는다. 예전엔 caro-live 것만 물려받아서 바깥의 caro-photo 가 이쪽을 못 알아보고(그쪽도 이쪽을 못 알아봐서)
+       서로 계속 다시 감쌌다 → 앱에서 1분쯤 지나면 약 15겹, 사진 [촬영 완료] 한 번에 키 받기 예약이 겹 수만큼 생겼다 */
+    Object.keys(f).forEach(function(k){ if(k.indexOf('__') === 0) w[k] = f[k]; });
+    w.__caroBle = true;
     window.finishPhotoCapture = w;
     return true;
   }

@@ -19,7 +19,8 @@
   function won(n){ return (Math.round(Number(n)||0)).toLocaleString('ko-KR')+'원'; }
   function toast(m){ try{ if(window.showToast) showToast(m); }catch(e){} }
   function call(name, data){ if(typeof window.FB_CALL!=='function') return Promise.reject(new Error('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.')); return window.FB_CALL(name, data||{}); }
-  function errMsg(e, d){ var m=(e&&e.message)||''; m=m.replace(/^.*?requires-recent-login:\s*/,''); return m||d||'잠시 후 다시 시도해 주세요.'; }
+  /* ★[v110.109] 서버가 한글로 보낸 안내만 그대로 보이고, 'INTERNAL' 같은 영어 한 단어는 고객에게 보이지 않게 한다 */
+  function errMsg(e, d){ var m=(e&&e.message)||''; m=m.replace(/^.*?requires-recent-login:\s*/,''); if(!/[가-힣]/.test(m)) m=''; return m||d||'잠시 후 다시 시도해 주세요.'; }
   function loggedIn(){ try{ return !!(window.FB_AUTH&&window.FB_AUTH.currentUser); }catch(e){ return false; } }
   function myName(){ try{ return (window.userInfo&&userInfo.name)||''; }catch(e){ return ''; } }
 
@@ -113,11 +114,23 @@
     return _loading;
   }
   window.caroBizRefresh=function(){ return fetchStatus(true); };
-  try{ if(typeof window.caroOnAuth==='function') window.caroOnAuth(function(u){ if(u) fetchStatus(true); else { applyStatus({}); B.loaded=false; window.__caroPayBiz=false; } }); }catch(e){}
+  /* ★[v110.109] 로그아웃하거나 다른 계정으로 바뀌면, 앞 계정이 열어 본 회사·직원 정보가 비즈 화면 틀·변수·뒤로가기 목록·열려 있는 창에 남지 않게 지운다
+     (앱은 로그아웃해도 페이지를 다시 읽지 않아서, 예전엔 새 계정이 앞 계정의 직원 이름·이용 금액이 담긴 화면으로 돌아갈 수 있었고, 앞 계정이 고른 달로 첫 조회를 했다) */
+  var _bizUid='';
+  function resetBizUi(){
+    try{ stack=[]; SUM=null; SEL_YM=''; F={ staff:'1-5', cert:'' }; _sending=false; }catch(e){}
+    try{ SCREENS.forEach(function(id){ var s=$(id); var b=s&&s.querySelector('.bz-body'); if(b) b.innerHTML=''; }); }catch(e){}
+    try{ Array.prototype.forEach.call(document.querySelectorAll('.bz-sheet-ov'), function(o){ o.remove(); }); }catch(e){}
+  }
+  try{ if(typeof window.caroOnAuth==='function') window.caroOnAuth(function(u){ var uid=(u&&u.uid)||''; if(uid!==_bizUid){ _bizUid=uid; resetBizUi(); } if(u) fetchStatus(true); else { applyStatus({}); B.loaded=false; window.__caroPayBiz=false; } }); }catch(e){}
 
+  /* ★[v110.109] 멤버십 화면 비즈 단추 글자 — 이 파일과 멤버십 화면(customer-redesign.js applyCaps)이 같은 글자를 쓴다.
+     예전엔 멤버십 화면을 열 때마다 applyCaps 가 '비즈 가입 신청'으로 덮어써서, 신청 중·합류 대기 중인 사람에게도 '가입 신청'으로 보였다 */
+  function bizBtnLabel(){ return B.memberStatus==='active' ? '내 비즈 보기' : (B.memberStatus==='pending'||B.appStatus==='pending') ? '신청 상태 보기' : '비즈 가입 신청'; }
+  window.caroBizBtnLabel=bizBtnLabel;
   function refreshMembershipBtn(){
-    var btn=document.querySelector('#membership-screen .pc-join[data-plan="BIZ"]'); if(!btn) return;
-    btn.textContent = B.memberStatus==='active' ? '내 비즈 보기' : (B.memberStatus==='pending'||B.appStatus==='pending') ? '신청 상태 보기' : '비즈 가입 신청';
+    var btn=document.querySelector('#membership-screen .pc-join[data-plan="BIZ"]'); if(!btn || btn.disabled) return;
+    btn.textContent = bizBtnLabel();
   }
 
   /* ── 화면 틀 ── */
@@ -144,14 +157,17 @@
   function back(){
     var prev=stack.pop();
     while(prev && !$(prev)) prev=stack.pop();
-    if(window.goTo) goTo(prev||'membership-screen');
+    var id=prev||'membership-screen';
+    /* ★[v110.109] 돌아가는 곳이 비즈 화면이면 다시 그린다 — 임직원 관리에서 승인·내보내기를 하고 돌아오면 홈이 옛 내용이던 것, 신청한 뒤 돌아온 소개 화면에 '가입 신청하기'가 남던 것을 막는다 */
+    try{ if(id==='biz-intro-screen') renderIntro(); else if(id==='biz-status-screen') renderStatus(); else if(id==='biz-home-screen') renderHome(); else if(id==='biz-staff-screen') renderStaff(); }catch(e){}
+    if(window.goTo) goTo(id);
   }
   function body(id){ ensureScreens(); return $(id).querySelector('.bz-body'); }
   /* 하드웨어 뒤로가기 — 비즈 화면에서는 이전 화면으로 */
   (function(){ var tries=0, iv=setInterval(function(){
     if(typeof window.caroBack==='function' && !window.caroBack.__biz){
       var orig=window.caroBack;
-      window.caroBack=function(){ try{ var a=document.querySelector('.screen.active'); var ov=document.querySelector('.bz-sheet-ov'); if(ov){ ov.remove(); return true; } if(a && /^biz-/.test(a.id)){ back(); return true; } }catch(e){} return orig.apply(this,arguments); };
+      window.caroBack=function(){ try{ var a=window._goToPend||document.querySelector('.screen.active:not(.exit)')||document.querySelector('.screen.active'); var ov=document.querySelector('.bz-sheet-ov'); if(ov){ ov.remove(); return true; } if(a && /^biz-/.test(a.id)){ back(); return true; } }catch(e){} return orig.apply(this,arguments); };
       window.caroBack.__biz=true; clearInterval(iv);
     } else if(++tries>40) clearInterval(iv);
   },250); })();
@@ -279,7 +295,7 @@
     if(bad){ toast(bad); return; }
     _sending=true; var b=$('bzSend'); b.disabled=true; b.textContent='보내는 중…';
     call('bizApply', d).then(function(r){ _sending=false; B.appStatus='pending'; B.appNo=r&&r.no||''; B.appCompany=d.company; B.appAt=Date.now(); B.appStaff=d.staff;
-      return fetchStatus(true).then(function(){ renderStatus(true); stack=stack.filter(function(x){ return x!=='biz-apply-screen'; }); show('biz-status-screen', true); });
+      return fetchStatus(true).then(function(){ renderStatus(true); stack=stack.filter(function(x){ return x!=='biz-apply-screen' && x!=='biz-status-screen'; }); show('biz-status-screen', true); });
     }).catch(function(e){ _sending=false; b.disabled=false; b.textContent='신청하기'; toast(errMsg(e,'신청을 보내지 못했어요.')); });
   }
 
@@ -400,15 +416,18 @@
   function renderJoin(){
     var el=body('biz-join-screen');
     el.innerHTML='<div class="bz-done"><div class="big">'+IC.key+'</div><h2>초대 코드 입력</h2><p>회사 관리자에게 받은 8자리 코드를 넣어 주세요.<br>관리자가 승인하면 업무용 결제를 쓸 수 있어요.</p></div>'+
-      '<div class="bz-card bz-form"><div class="bz-fg"><label>초대 코드</label><input class="bz-in" id="bzCode" maxlength="9" placeholder="XXXX-XXXX" autocapitalize="characters" style="font-size:1.3rem;letter-spacing:.14em;text-align:center;"></div></div>'+
+      '<div class="bz-card bz-form"><div class="bz-fg"><label>초대 코드</label><input class="bz-in" id="bzCode" placeholder="XXXX-XXXX" autocapitalize="characters" style="font-size:1.3rem;letter-spacing:.14em;text-align:center;"></div></div>'+
       '<button class="bz-btn pri" id="bzJoinGo">합류 요청</button>';
-    var ci=$('bzCode'); ci.oninput=function(){ var d=ci.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8); var v=d.length>4?d.slice(0,4)+'-'+d.slice(4):d; if(v!==ci.value) ci.value=v; };
+    var ci=$('bzCode'); ci.oninput=function(){
+      /* ★[v110.109] '공유하기'로 받은 문구(CARO 비즈 초대 코드 : ABCD-EFGH …)를 통째로 붙여넣어도 코드만 넣는다 — 예전엔 칸이 9글자에서 잘려 'CARO' 만 들어갔다 */
+      var raw=ci.value, m=raw.match(/(?:^|[^A-Za-z0-9])([A-Za-z0-9]{4})-([A-Za-z0-9]{4})(?![A-Za-z0-9])/);
+      var d=(m?(m[1]+m[2]):raw.replace(/[^A-Za-z0-9]/g,'')).toUpperCase().slice(0,8); var v=d.length>4?d.slice(0,4)+'-'+d.slice(4):d; if(v!==ci.value) ci.value=v; };
     $('bzJoinGo').onclick=function(){
       var code=ci.value.replace(/[^A-Z0-9]/gi,''); if(code.length!==8){ toast('초대 코드 8자리를 확인해 주세요.'); return; }
       if(!loggedIn()){ toast('로그인 후 합류할 수 있어요.'); return; }
       var b=this; b.disabled=true;
       call('bizJoin',{code:code}).then(function(r){ toast((r&&r.company?r.company+' — ':'')+'합류 요청을 보냈어요.'); return fetchStatus(true); })
-        .then(function(){ renderStatus(); stack=stack.filter(function(x){ return x!=='biz-join-screen'; }); show('biz-status-screen', true); })
+        .then(function(){ renderStatus(); stack=stack.filter(function(x){ return x!=='biz-join-screen' && x!=='biz-status-screen'; }); show('biz-status-screen', true); })
         .catch(function(e){ b.disabled=false; toast(errMsg(e)); });
     };
   }
@@ -418,7 +437,7 @@
     var r=B.rules||{}, d=(start instanceof Date)?start:new Date(start);
     if(isNaN(d.getTime())) return r.pct||0.05;
     var hol=false; try{ hol=typeof window.caroIsHoliday==='function'?!!window.caroIsHoliday(d):false; }catch(e){}
-    var day=d.getDay(), h=d.getHours();
+    var kk=new Date(d.getTime()+9*3600*1000), day=kk.getUTCDay(), h=kk.getUTCHours();   /* ★[v110.109] 서버(bizDayHour)처럼 한국 시간 기준 — 폰의 시간대와 상관없이 같은 할인율 */
     return (B.plus && day>=1 && day<=5 && !hol && h>=9 && h<18) ? (r.plusPct||0.10) : (r.pct||0.05);
   }
   window.caroBizPct=pctFor;

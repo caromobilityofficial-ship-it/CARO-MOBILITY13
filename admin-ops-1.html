@@ -1,0 +1,2073 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<script>/* ★[v110.44] 화면 모드(다크/라이트)를 그리기 전에 먼저 적용 — 관제 안에 들어 있으면 관제 화면을 따라간다 */(function(){try{var t=null;try{if(window.self!==window.top&&typeof window.parent.themeToggle==="function")t=window.parent.document.documentElement.getAttribute("data-theme");}catch(e){}if(t!=="light"&&t!=="dark"){t=localStorage.getItem("caro_theme")||localStorage.getItem("caro_admin_theme");}if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CARO MOBILITY · 통합 관제 대시보드</title>
+<link rel="manifest" href="admin-manifest.json" />
+<meta name="theme-color" content="#141518" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="CARO 관제" />
+<link rel="apple-touch-icon" href="admin-icon-192.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@300;400;500;600&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+<!-- 카카오 지도(앱과 동일 키). 실패 시 자동으로 Leaflet+OSM 폴백 -->
+<script src="//dapi.kakao.com/v2/maps/sdk.js?appkey=932e79971e43cfe8bab8710f6190897b&autoload=false&libraries=services"></script>
+<link rel="stylesheet" href="lib/leaflet/leaflet.css" />
+<script src="lib/leaflet/leaflet.js"></script>   <!-- ★13차: 외부 CDN 대신 자체 파일 -->
+<script src="caro-dialog.js"></script>
+<script src="caro-pii.js"></script>     <!-- ★[v108.5] 개인정보 가림·열람기록·워터마크 -->
+<script src="caro-kiosk.js"></script>   <!-- ★[v108.5] 로그인하면 전체화면 · 로그아웃으로만 종료 -->   <!-- ★[v108] 앱 웹뷰용 확인/입력창 (native confirm 대체) -->
+<style id="caro-admin-addons">
+  /* ── 실시간 관제 패널: 세로 스크롤로만. (flex는 자식을 찌그러뜨려서 쓰지 않음) ── */
+  .card.live .lv-body{max-height:calc(100vh - 150px);overflow-y:auto;overflow-x:hidden;padding-right:6px;}
+  .card.live .lv-body::-webkit-scrollbar{width:7px;}
+  .card.live .lv-body::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px;}
+  .card.live .lv-body > div{margin-bottom:13px;}   /* 칸마다 세로 여백 */
+  .card.live .lv-body > div:last-child{margin-bottom:0;}
+  /* 지도·나선은 절대 눌리지 않게 고정 높이 보장 */
+  .card.live .mapwrap,.card.live .chartwrap{height:238px;min-height:238px;flex:none;}
+  /* ── 차량 실시간 지도 (3D 나선과 동일 사이즈) ── */
+  .mapwrap{position:relative;height:238px;border-radius:12px;overflow:hidden;background:var(--panel2);border:1px solid var(--border);}
+  #fleetMap{width:100%;height:100%;}
+  .mapwrap .ytag{position:absolute;top:8px;left:10px;z-index:5;font-size:11px;color:var(--muted);
+    background:var(--panel);padding:2px 8px;border-radius:8px;border:1px solid var(--border);}
+  .mapwrap .mpill{position:absolute;top:8px;right:10px;z-index:5;font-size:11px;color:var(--muted);
+    background:var(--panel);padding:2px 8px;border-radius:8px;border:1px solid var(--border);}
+  .leaflet-container{font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;background:var(--panel2);}
+  /* 와드(위치) 마커 */
+  .caro-ward{position:relative;display:flex;flex-direction:column;align-items:center;transform:translateY(-4px);}
+  .caro-ward svg{width:30px;height:38px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35));color:#8b93a0;}
+  .caro-ward.sel svg{color:var(--gold-soft);}
+  .caro-ward.off svg{color:#aab0ba;opacity:.75;}
+  .caro-ward .lab{margin-top:-2px;background:#18191c;color:#fff;border-radius:10px;padding:1px 7px;
+    font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3);}
+  .caro-ward.sel .lab{background:var(--gold);color:#1b2027;}
+  /* ── 기기 상태 진단 패널 ── */
+  .diag{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
+  .diag-hd{font-size:13px;font-weight:700;color:var(--txt);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  .diag-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px;}
+  .diag-it{display:flex;align-items:center;justify-content:space-between;font-size:12px;}
+  .diag-it .k{color:var(--muted);}
+  .diag-it .val{font-weight:700;display:inline-flex;align-items:center;gap:5px;}
+  .diag-dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--muted2);}
+  .diag-dot.ok{background:var(--ok);} .diag-dot.bad{background:var(--bad);} .diag-dot.warn{background:var(--warn);}
+  /* ── 원격 제어 칸 여백 ── */
+  .lv-ctrl{padding:13px 14px;}
+  /* ── 층 보정 버튼 ── */
+  .cal-wrap{margin-top:11px;padding-top:11px;border-top:1px dashed var(--border2);}
+  .cal-hd{font-size:12px;color:var(--muted);margin-bottom:8px;}
+  .cal-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;}
+  .cal-row .fbtn{flex:0 0 auto;min-width:38px;background:var(--panel);border:1px solid var(--border2);color:var(--txt);
+    border-radius:8px;padding:6px 9px;font-size:12px;font-weight:700;cursor:pointer;font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;text-align:center;}
+  .cal-row .fbtn:hover{border-color:var(--gold);color:var(--gold-soft);}
+  .cal-row .fbtn.b{color:var(--use);}
+  .cal-reset-wrap{display:flex;justify-content:center;margin-top:10px;}
+  .cal-reset{background:var(--panel);border:1px solid var(--bad);color:var(--bad);opacity:.9;
+    border-radius:8px;padding:7px 16px;font-size:12px;font-weight:700;cursor:pointer;}
+  .cal-reset:hover{opacity:1;background:rgba(209,90,72,.08);}
+  /* ── 펌웨어 원격 업데이트 버튼 ── */
+  .fw-wrap{margin-top:10px;display:flex;justify-content:center;}
+  .fw-btn{background:var(--panel);border:1px solid var(--use);color:var(--use);border-radius:8px;
+    padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;}
+  .fw-btn:hover{background:rgba(61,127,212,.08);}
+  /* ── 알림 토글 (헤더 마스터) ── */
+  .notif-btn{background:none;border:1px solid var(--border2);border-radius:8px;color:var(--muted);
+    cursor:pointer;padding:5px 9px;font-size:13px;display:inline-flex;align-items:center;gap:5px;font-weight:600;}
+  .notif-btn.on{color:var(--gold-soft);border-color:var(--gold);}
+  .notif-btn .lbl{font-size:12px;}
+  /* ── 차량 목록: 이름 앞 종모양(대칭 정렬) ── */
+  .vn{display:flex;align-items:center;gap:8px;}
+  .vbell{flex:0 0 18px;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;
+    cursor:pointer;color:var(--gold-soft);opacity:.9;}
+  .vbell.muted{color:var(--muted2);opacity:.55;}
+  .vbell svg{width:15px;height:15px;}
+  .vn .vtext{display:flex;flex-direction:column;min-width:0;}
+  @keyframes caroFlash{0%,100%{background:var(--panel);}50%{background:rgba(209,90,72,.22);}}
+  .lv-alert .al.flash{animation:caroFlash .6s ease 3;}
+</style>
+<style id="caro-admin-theme">
+  :root{
+    /* ── 라이트 (기본) ── */
+    --bg:#eef1f5; --panel:#ffffff; --panel2:#f4f6f9; --row:#eef1f5;
+    --border:#e7eaef; --border2:#dce1e8;
+    --accent:#18191c; --on-accent:#ffffff;
+    --gold:#c8a96e; --gold-soft:#a9884f; --gold-dim:#c8a96e;
+    --grade-black-fg:#7a5f2e;
+    --txt:#1b2027; --muted:#7b828d; --muted2:#a7adb7;
+    --ok:#2e9e6b; --use:#3d7fd4; --warn:#d98b3a; --bad:#d15a48;
+    --s-rent:#3d7fd4; --s-done:#7b828d; --s-cancel:#96704b; --s-fault:#b8991c;
+    --s-booked:#18191c; --s-late:#d84437; --s-avail:#2e9e6b; --s-maint:#d98b3a;
+    --topbar-bg:#ffffff; --track:#e2e6ec; --halo:rgba(90,100,112,.05);
+    --sel-bg:rgba(24,25,28,.05); --shadow:0 2px 12px -8px rgba(40,48,58,.18);
+    --card-shadow:0 2px 12px -8px rgba(40,48,58,.18);
+    --modal-ov:rgba(20,22,28,.45);
+  }
+  html[data-theme="dark"]{
+    /* ── 다크 ── */
+    --bg:#101114; --panel:#181a1e; --panel2:#1e2126; --row:#22252b;   /* ★[v110.44] 관제 화면과 같은 색 */
+    --border:#2a2d34; --border2:#353941;
+    --accent:#c8a96e; --on-accent:#141518;
+    --gold:#c8a96e; --gold-soft:#dcc28f; --gold-dim:#7e6c49;
+    --grade-black-fg:#dcc28f;
+    --txt:#e8eaee; --muted:#8b919c; --muted2:#5d636e;
+    --ok:#4db183; --use:#5b96e0; --warn:#e0a260; --bad:#e0705e;
+    --s-rent:#6aa6db; --s-done:#8c929b; --s-cancel:#b78f68; --s-fault:#d9c24a;
+    --s-booked:#eef0f3; --s-late:#e8675d; --s-avail:#7bb89a; --s-maint:#e0a86c;
+    --topbar-bg:#181a1e; --track:#2a2d33; --halo:rgba(200,169,110,.05);
+    --sel-bg:rgba(200,169,110,.08); --shadow:none; --card-shadow:none;
+    --modal-ov:rgba(8,9,11,.72);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif; color:var(--txt);
+    background:radial-gradient(1400px 700px at 80% -10%, var(--halo), transparent 60%), var(--bg);
+    min-height:100vh; font-size:14px; transition:background .25s, color .25s;
+  }
+  .wrap{max-width:1480px;margin:0 auto;padding:18px;}
+  .topbar{display:flex;align-items:center;justify-content:space-between;
+    padding:14px 20px;background:var(--topbar-bg);
+    border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);}
+  .brand{display:flex;align-items:center;gap:14px;}
+  .logo{font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;letter-spacing:.3em;font-weight:700;color:var(--accent);font-size:15px;}
+  .brand .div{width:1px;height:26px;background:var(--border2);}
+  .brand .ttl{font-size:13px;color:var(--muted);letter-spacing:.02em;}
+  .brand .ttl b{color:var(--txt);font-weight:600;}
+  .topright{display:flex;align-items:center;gap:14px;}
+  .clock{font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:15px;color:var(--accent);letter-spacing:.06em;font-variant-numeric:tabular-nums;font-weight:600;}
+  .conn{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;letter-spacing:.06em;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pulse 1.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .theme-btn{min-width:34px;height:34px;padding:0 12px;gap:6px;font-family:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;border-radius:10px;border:1px solid var(--border2);background:var(--panel2);color:var(--txt);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:.13s;}
+  .theme-btn svg{width:17px;height:17px;stroke:currentColor;fill:none;}
+  .theme-btn:hover{border-color:var(--accent);}
+  .theme-btn svg{flex:0 0 auto;}
+  html.byparent #themeBtn{display:none!important;}   /* ★[v110.44] 관제 안에서는 관제 상단의 [라이트 모드/다크 모드] 단추를 쓴다 */
+  @media(max-width:640px){ .theme-btn span{display:none;} .theme-btn{padding:0;width:34px;} }
+  .admin{display:flex;align-items:center;gap:9px;padding:6px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);}
+  .admin .av{width:26px;height:26px;border-radius:7px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:var(--on-accent);font-weight:700;font-size:13px;}
+  .admin .nm{font-size:12px;}.admin .nm small{display:block;color:var(--muted2);font-size:10px;}
+  .tabs{display:flex;gap:6px;margin:16px 0;flex-wrap:wrap;}
+  .tab{padding:9px 16px;border-radius:10px;background:transparent;border:1px solid transparent;color:var(--muted);font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:13.5px;font-weight:600;cursor:pointer;transition:.15s;}
+  .tab:hover{color:var(--txt);background:var(--panel);}
+  .tab.active{color:var(--on-accent);background:var(--accent);border-color:var(--accent);}
+  .demo-note{margin:0 0 16px;padding:9px 14px;border-radius:10px;font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--border);}
+  .demo-note b{color:var(--txt);font-weight:600;}
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:12px;}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 16px;text-align:center;box-shadow:var(--card-shadow);}
+  .ratebar{display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 12px;margin-bottom:16px;box-shadow:var(--card-shadow);}
+  .ratebar .ri{display:flex;flex-direction:column;align-items:center;gap:6px;border-right:1px solid var(--border);}
+  .ratebar .ri:last-child{border-right:none;}
+  .ratebar .ri span{font-size:12px;color:var(--muted);}
+  .ratebar .ri b{font-family:'Saira Condensed','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-weight:700;font-size:30px;line-height:1;}
+  .ratebar .ri b.ok{color:var(--ok)} .ratebar .ri b.use{color:var(--use)} .ratebar .ri b.bad{color:var(--bad)} .ratebar .ri b.warn{color:var(--warn)}
+  .kpi .lab{font-size:11.5px;color:var(--muted);letter-spacing:.02em;margin-bottom:6px;}
+  .kpi .num{font-family:'Saira Condensed','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-weight:700;font-size:34px;line-height:1;color:var(--txt);font-variant-numeric:tabular-nums;}
+  .kpi .num small{font-size:14px;color:var(--muted);font-weight:600;margin-left:3px;}
+  .kpi.accent .num{color:var(--accent);}
+  .kpi .num.ok{color:var(--ok)} .kpi .num.use{color:var(--use)} .kpi .num.bad{color:var(--bad)}
+  .grid{display:grid;grid-template-columns:1fr 380px;gap:16px;align-items:start;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:16px;overflow:hidden;box-shadow:var(--card-shadow);}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);}
+  .card-hd h3{font-size:14px;font-weight:700;letter-spacing:.01em;}
+  .card-hd .sub{font-size:11.5px;color:var(--muted);}
+  .btn{border:1px solid var(--border2);background:var(--panel);color:var(--txt);border-radius:9px;padding:8px 13px;font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:12.5px;font-weight:600;cursor:pointer;transition:.13s;}
+  .btn:hover{border-color:var(--accent);}
+  .btn.gold{background:var(--accent);border-color:var(--accent);color:var(--on-accent);}
+  .btn.gold:hover{opacity:.9;}
+  .btn.sm{padding:5px 9px;font-size:11.5px;border-radius:7px;}
+  .tbl-scroll{overflow-x:auto;}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:760px;}
+  thead th{text-align:center;padding:11px 14px;color:var(--muted);font-weight:600;font-size:11.5px;letter-spacing:.03em;border-bottom:1px solid var(--border);background:var(--panel2);}
+  tbody td{padding:11px 14px;border-bottom:1px solid var(--border);text-align:center;}
+  tbody tr{cursor:pointer;transition:.1s;}
+  tbody tr:hover{background:var(--row);}
+  tbody tr.sel{background:var(--sel-bg);box-shadow:inset 3px 0 0 var(--accent);}
+  .fleet th:nth-child(2), .fleet td:nth-child(2),
+  .fleet th:nth-child(3), .fleet td:nth-child(3),
+  .fleet th:nth-child(4), .fleet td:nth-child(4),
+  .fleet th:nth-child(6), .fleet td:nth-child(6),
+  .fleet th:nth-child(7), .fleet td:nth-child(7),
+  .fleet th:nth-child(8), .fleet td:nth-child(8){text-align:center;}
+  .ptable .vn{display:flex;flex-direction:column;gap:2px;align-items:center;}   /* ★[v108.1] 요금표 전용 — 차량 현황표의 종모양+이름 가로 배치를 덮어쓰지 않게 */
+  .vn b{font-weight:600;}
+  .vn small{color:var(--muted2);font-size:11px;}
+  .grade{font-size:10.5px;padding:2px 7px;border-radius:5px;letter-spacing:.02em;border:1px solid var(--border2);color:var(--muted);}
+  .grade.black{color:var(--grade-black-fg);border-color:var(--gold);background:rgba(200,169,110,.14);font-weight:700;}
+  .st{display:inline-flex;align-items:center;gap:6px;font-size:12px;}
+  .st i{width:7px;height:7px;border-radius:50%;display:inline-block;}
+  .st.ok i{background:var(--ok)} .st.use i{background:var(--use)} .st.warn i{background:var(--warn)}
+  .st.ok{color:var(--ok)} .st.use{color:var(--use)} .st.warn{color:var(--warn)}
+  .st.red i{background:var(--bad)} .st.red{color:var(--bad)}
+  .st.orange i{background:var(--warn)} .st.orange{color:var(--warn)}
+  .st.green i{background:var(--ok)} .st.green{color:var(--ok)}
+  .st.yellow i{background:var(--s-fault)} .st.yellow{color:var(--s-fault)}
+  .st.neutral i{background:var(--muted)} .st.neutral{color:var(--muted)}
+  .st.s-rent i{background:var(--s-rent)} .st.s-rent{color:var(--s-rent)}
+  .st.s-done i{background:var(--s-done)} .st.s-done{color:var(--s-done)}
+  .st.s-cancel i{background:var(--s-cancel)} .st.s-cancel{color:var(--s-cancel)}
+  .st.s-fault i{background:var(--s-fault)} .st.s-fault{color:var(--s-fault)}
+  .st.s-booked i{background:var(--s-booked)} .st.s-booked{color:var(--s-booked)}
+  .st.s-late i{background:var(--s-late)} .st.s-late{color:var(--s-late)}
+  .st.s-avail i{background:var(--s-avail)} .st.s-avail{color:var(--s-avail)}
+  .st.s-maint i{background:var(--s-maint)} .st.s-maint{color:var(--s-maint)}
+  .sortbtns{display:inline-flex;border:1px solid var(--border2);border-radius:9px;overflow:hidden;}
+  .sortb{background:transparent;border:none;color:var(--muted);font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:12px;padding:6px 13px;cursor:pointer;transition:.12s;}
+  .sortb:hover{color:var(--txt);}
+  .sortb.active{background:var(--accent);color:var(--on-accent);}
+  .bat{display:inline-flex;align-items:center;gap:8px;}
+  .bat .track{width:54px;height:6px;border-radius:4px;background:var(--track);overflow:hidden;}
+  .bat .fill{height:100%;border-radius:4px;}
+  .bat span{font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:12px;font-variant-numeric:tabular-nums;width:34px;}
+  .floor-badge{font-family:'Saira Condensed','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-weight:700;font-size:15px;color:var(--accent);}
+  .live .card-hd .pill{font-size:11px;color:var(--ok);border:1px solid var(--ok);padding:3px 9px;border-radius:999px;opacity:.85;}
+  .lv-body{padding:16px 18px;}
+  .lv-veh{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+  .lv-veh .nm{font-size:15px;font-weight:700;}
+  .lv-veh .nm small{display:block;color:var(--muted);font-size:11.5px;font-weight:400;}
+  .lv-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
+  .stat{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:11px 13px;text-align:center;}
+  .stat .l{font-size:11px;color:var(--muted);margin-bottom:5px;}
+  .stat .v{font-family:'Saira Condensed','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-weight:700;font-size:24px;color:var(--txt);}
+  .stat .v.gold{color:var(--accent);}
+  .chartwrap{position:relative;height:212px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);overflow:hidden;}
+  .chartwrap .ytag{position:absolute;top:7px;left:9px;font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:9.5px;letter-spacing:.13em;color:var(--muted);text-transform:uppercase;z-index:2;}
+  #liveChart,#rotChart{display:block;width:100%;height:100%;}
+  .chartrow{display:flex;gap:8px;}
+  .chartrow .chartwrap.half{flex:1 1 0;min-width:0;}
+  .helix-stats{display:flex;gap:8px;margin-top:8px;}
+  .helix-stats .hs{flex:1;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:8px 11px;}
+  .helix-stats .hl{font-size:11px;color:var(--muted);margin-bottom:2px;}
+  .helix-stats .hv{font-size:15px;font-weight:700;color:var(--txt);font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;}
+  /* 주행·이벤트 기록 (간결·차량별) */
+  .lv-log{margin-top:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);overflow:hidden;}
+  .lv-log-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--txt);}
+  .lv-log-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 11px;border-bottom:1px solid var(--border);background:var(--panel);}
+  .lv-log-sub select{height:30px;max-width:150px;background:var(--panel2);border:1px solid var(--border2);color:var(--txt);border-radius:8px;padding:0 8px;font-size:12px;cursor:pointer;}
+  .lv-log-sub .btns{display:flex;gap:6px;flex-wrap:wrap;}
+  .lv-log-scroll{max-height:180px;overflow-y:auto;overflow-x:hidden;}
+  .lv-log-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;}
+  .lv-log-tbl col.c-t{width:34%;} .lv-log-tbl col.c-e{width:30%;} .lv-log-tbl col.c-f{width:16%;} .lv-log-tbl col.c-s{width:20%;}
+  .lv-log-tbl thead th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);font-size:11px;}
+  .lv-log-tbl tbody td{padding:6px 8px;border-bottom:1px solid var(--border);color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .lv-log-tbl tbody tr:last-child td{border-bottom:none;}
+  .lv-log-tbl td.t{font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:var(--muted);font-size:11px;}
+  .lv-log-tbl tr.warn td{color:#d5563e;font-weight:600;}
+  .lv-log-tbl tr.daysep td{background:var(--panel);color:var(--muted);font-weight:700;font-size:11px;letter-spacing:.02em;}
+  .lv-log-empty{text-align:center;color:var(--muted);padding:18px !important;}
+  .lv-alert{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;}
+  .lv-alert:empty{display:none;}
+  .lv-alert .al{font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;display:inline-flex;align-items:center;gap:5px;}
+  .lv-alert .al.spd{background:rgba(120,150,200,.14);color:#5b7fb0;}
+  .lv-alert .al.over,.lv-alert .al.shock{background:rgba(213,122,104,.18);color:#d5563e;}
+  .lv-alert .al.okv{background:rgba(123,184,154,.14);color:#4f9a78;}
+  .lv-loc{margin-top:12px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;}
+  .lv-loc b{color:var(--txt);font-weight:600;}
+  /* 원격 제어 (고객센터 대리 실행) */
+  .lv-ctrl{margin-top:12px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);overflow:hidden;}
+  .lv-ctrl-hd{padding:9px 11px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--txt);display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .lv-ctrl-hd small{color:var(--muted);font-weight:500;font-size:10.5px;margin-left:auto;}
+  .lv-ctrl-btns{display:flex;gap:8px;padding:11px;}
+  .lv-ctrl .cbtn{flex:1;padding:13px 6px;border-radius:10px;border:1px solid var(--border2);font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;transition:.13s;color:var(--txt);background:var(--panel);}
+  .lv-ctrl .cbtn:hover{border-color:#c8a96e;transform:translateY(-1px);}
+  .lv-ctrl .cbtn:active{transform:translateY(0);}
+  .lv-ctrl .cbtn.open{color:#4f9a78;}
+  .lv-ctrl .cbtn.lock{color:#5b7fb0;}
+  .lv-ctrl .cbtn.hazard{color:#d5563e;}
+  .panel-body{padding:18px;}
+  .ptable{width:100%;border-collapse:collapse;font-size:13px;}
+  .ptable th{text-align:center;padding:10px 12px;color:var(--muted);font-weight:600;font-size:11.5px;border-bottom:1px solid var(--border);}
+  .ptable td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:center;}
+  .pin{width:90px;background:var(--panel);border:1px solid var(--border2);color:var(--txt);border-radius:7px;padding:6px 9px;font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:13px;text-align:right;}
+  .list-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:11px;margin-bottom:10px;background:var(--panel2);}
+  .list-item .meta{font-size:11.5px;color:var(--muted);margin-top:3px;}
+  .addrow{display:flex;gap:9px;margin-top:6px;}
+  .addrow input{flex:1;background:var(--panel);border:1px solid var(--border2);color:var(--txt);border-radius:9px;padding:10px 12px;font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:13px;}
+  .acct{display:flex;align-items:center;gap:11px;padding:11px 13px;border:1px solid var(--border);border-radius:11px;margin-bottom:9px;background:var(--panel2);}
+  .acct .av{width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-weight:700;}
+  .hide{display:none!important;}
+  #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--accent);border:1px solid var(--accent);color:var(--on-accent);padding:11px 20px;border-radius:11px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:100000;box-shadow:0 10px 30px -10px rgba(0,0,0,.4);}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  @media (max-width:1200px){ .kpis{grid-template-columns:repeat(3,1fr);} }
+  /* ★ 가로회전(landscape) 모드 — 낮은 높이 화면 최적화 */
+  @media (orientation:landscape) and (max-height:560px){
+    .wrap{padding:10px;}
+    .kpis{grid-template-columns:repeat(6,1fr);gap:8px;}
+    .grid{grid-template-columns:1fr 320px;gap:10px;}
+  }
+  @media (orientation:portrait) and (max-width:820px){
+    .grid{grid-template-columns:1fr;}
+  }
+  @media (max-width:720px){ .grid{grid-template-columns:1fr;} .kpis{grid-template-columns:repeat(2,1fr);} }
+  #loginGate{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:radial-gradient(1000px 600px at 50% -10%, var(--halo), transparent 60%), var(--bg);}
+  .login-card{width:340px;max-width:90vw;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:30px 28px;box-shadow:0 24px 60px rgba(40,48,58,.18);}
+  .login-card .lg{font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;letter-spacing:.3em;color:var(--accent);font-size:15px;font-weight:700;text-align:center;}
+  .login-card .lt{text-align:center;color:var(--muted);font-size:12.5px;margin:6px 0 22px;}
+  .login-card label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px 2px;}
+  .login-card input{width:100%;background:var(--panel2);border:1px solid var(--border2);color:var(--txt);border-radius:10px;padding:12px 13px;font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:14px;margin-bottom:14px;}
+  .login-card input:focus{outline:none;border-color:var(--accent);}
+  .login-card .lbtn{width:100%;background:var(--accent);border:1px solid var(--accent);color:var(--on-accent);border-radius:10px;padding:13px 0;font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:14.5px;font-weight:700;cursor:pointer;transition:.13s;}
+  .login-card .lbtn:hover{opacity:.9;}
+  .login-card .lerr{color:var(--bad);font-size:12.5px;min-height:18px;margin-top:10px;text-align:center;}
+  .logout-btn{border:1px solid var(--border2);background:var(--panel);color:var(--muted);border-radius:8px;padding:6px 11px;font-size:12px;cursor:pointer;margin-left:4px;}
+  .logout-btn:hover{border-color:var(--accent);color:var(--txt);}
+  .carname{cursor:pointer;}
+  .btn.sm.stbtn{min-width:72px;text-align:center;}
+  .carname:hover{color:var(--accent);}
+  tr.rowbad{box-shadow:inset 3px 0 0 var(--s-fault);background:rgba(217,194,74,.06);}
+  .emodal{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:var(--modal-ov);}
+  .emodal.show{display:flex;}
+  .ebox{width:430px;max-width:92vw;max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 60px rgba(20,22,28,.35);}
+  .ehd{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);}
+  .ehd h3{font-size:15px;}
+  .eclose{background:transparent;border:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;}
+  .eclose:hover{color:var(--txt);}
+  .ebody{padding:16px 20px;}
+  .ebody label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px 2px;}
+  .ebody input,.ebody select{width:100%;background:var(--panel2);border:1px solid var(--border2);color:var(--txt);border-radius:9px;padding:11px 12px;font-family:'Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:13.5px;}
+  .ebody input:focus,.ebody select:focus{outline:none;border-color:var(--accent);}
+  .erow{display:flex;gap:12px;}
+  .ephoto{width:100%;height:150px;border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;}
+  .ephoto img{width:100%;height:100%;object-fit:cover;}
+  #em-noimg{color:var(--muted2);font-size:13px;}
+  .efoot{display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--border);}
+
+  /* ★ 운영관리 우측 패널: 실시간 관제(지도·3D나선·진단·로그·층보정·펌웨어) 제거 → '대여자 정보 + 원격제어'만 */
+  .card.live .lv-stats,.card.live .mapwrap,.card.live .chartwrap,.card.live .helix-stats,
+  .card.live .lv-alert,.card.live .lv-loc,.card.live .diag,.card.live .lv-log,
+  .card.live .cal-wrap,.card.live .fw-wrap{display:none!important;}
+  .lv-renter{border:1px solid var(--border);border-radius:12px;background:var(--panel2);padding:14px 15px;margin-bottom:13px;}
+  .lv-renter .rt{font-size:11px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;font-weight:700;}
+  .lv-renter .rrow{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;}
+  .lv-renter .rrow:last-child{border-bottom:none;}
+  .lv-renter .rk{color:var(--muted);}
+  .lv-renter .rv{font-weight:700;color:var(--txt);text-align:right;}
+  .lv-renter a.rtel{color:var(--accent);font-weight:800;text-decoration:none;font-family:'Saira','Noto Sans KR',system-ui,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;letter-spacing:.02em;}
+  .lv-renter a.rtel:hover{text-decoration:underline;}
+  .lv-renter .rempty{color:var(--muted2);font-size:12.5px;text-align:center;padding:6px 0;}
+  .lv-renter .rbadge{display:inline-block;font-size:11px;font-weight:800;padding:2px 9px;border-radius:20px;}
+  .lv-renter .rbadge.on{background:rgba(79,154,120,.16);color:#4f9a78;}
+  .lv-renter .rbadge.late{background:rgba(213,86,62,.16);color:#d5563e;}
+  .lv-renter .rbadge.soon{background:rgba(200,169,110,.16);color:#c8a96e;}
+  /* ★ 카로 앱(모바일) 전용 최적화 — 가로 넘침 제거, 고정 380px 컬럼/6칸 KPI를 폰에 맞춤 */
+  html,body{max-width:100%;overflow-x:hidden;}
+  @media (max-width:640px){
+    .topbar{flex-wrap:wrap;gap:8px;padding:10px 12px;}
+    .brand{gap:8px;}
+    .topright{gap:8px;flex-wrap:wrap;}
+    .conn{font-size:10px;}
+    .admin{padding:5px 9px;}
+    .tabs{gap:5px;margin:12px 0;overflow-x:auto;flex-wrap:wrap;}
+    .tab{padding:8px 12px;font-size:12.5px;}
+    .kpis{grid-template-columns:repeat(2,1fr);gap:9px;}
+    .ratebar{grid-template-columns:repeat(2,1fr);gap:10px;}
+    .ratebar .ri:nth-child(2n){border-right:none;}
+    .grid{grid-template-columns:1fr;gap:12px;}
+    .diag-grid{grid-template-columns:1fr 1fr;}
+    .wrap,.container,.page{padding-left:12px;padding-right:12px;}
+  }
+</style>
+<script type="module" src="firebase-config.js?v=7"></script>
+<style id="v47gap">
+/* ★[v110.47] 칸 간격 통일 : 덩어리 사이 16px · 숫자 칸 사이 12px · 작은 제목과 그 아래 칸 사이 10px · 칸 둥글기 16px */
+@media (min-width:900px){
+  #tab-dash .kpis{margin-bottom:16px!important;}
+  .kpis,.mr-stats,.mb-kpis,#tab-debt .db-kpis{gap:12px!important;}
+  .ratebar,.mb-empty{border-radius:16px!important;}
+  .ratebar{margin-bottom:16px!important;}
+  #tab-members .mb-head{margin-bottom:16px!important;} #tab-members .mb-kpis{margin-bottom:16px!important;}
+  #tab-debt .db-kpis{margin-bottom:0!important;} #tab-debt .db-h{margin:16px 2px 10px!important;}
+  #tab-inbox .ib-head{margin-bottom:16px!important;} #tab-inbox .ib-alerts{margin:0 0 16px!important;}
+  #tab-chat #rpRoot{margin-top:16px!important;}
+  #tab-set .grid{align-items:stretch!important;} #tab-set .grid>.card{margin:0!important;} #tab-set #piiLogCard{grid-column:1/-1;}
+}
+</style>
+</head>
+<body>
+<!-- 관리자 로그인 -->
+<div id="loginGate">
+  <div class="login-card">
+    <div class="lg">CARO MOBILITY</div>
+    <div class="lt">관제 대시보드 · 관리자 로그인</div>
+    <label>관리자 아이디</label>
+    <input id="lg-email" type="text" value="" placeholder="관리자 아이디 또는 이메일" autocomplete="username" autocapitalize="off" spellcheck="false" />
+    <label>비밀번호</label>
+    <input id="lg-pw" type="password" placeholder="비밀번호 입력" autocomplete="current-password" />
+    <button class="lbtn" id="lg-btn">로그인</button>
+    <div class="lerr" id="lg-err"></div>
+  </div>
+</div>
+<script>
+  /* ★[13차 보안] 바깥에서 온 글자(예약자 이름·전화·차량명 등)는 화면에 끼우기 전에 esc() 를 거친다.
+     예전엔 예약 문서의 userName 에 <img onerror=…> 를 적어 두면 관리자가 이 화면을 여는 순간 실행됐다. */
+  function esc(s){ return (s==null?'':String(s)).replace(/[&<>"'`]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c];}); }
+  /* onclick="f('…')" 처럼 글자를 다시 코드로 읽는 자리에는 esc 가 아니라 이것을 쓴다(따옴표 등 제거) */
+  function jsq(s){ return (s==null?'':String(s)).replace(/[^A-Za-z0-9_\-\.가-힣 ]/g,''); }
+  /* ★ 관제센터(admin-control.html) 안의 iframe으로 열렸을 땐, 부모가 이미 로그인·권한 확인을 마쳤다.
+     그러니 운영관리 자체 로그인 창은 띄우지 않는다(공유 세션을 조용히 기다림). 깜빡임 방지 위해 파싱 즉시 숨김. */
+  /* ★[v106] 같은 사이트(관제센터)가 품었을 때만 '프레임 안' 으로 인정. 다른 사이트가 이 화면을 iframe 으로 끼워 넣으면(클릭재킹) 프레임을 깨고 나온다 */
+  window.__CARO_INFRAME = (function(){
+    try{
+      if(window.self === window.top) return false;
+      if(location.protocol==='file:' || location.protocol==='content:') return true;   /* 앱 안 로컬 사본 */
+      var ref=''; try{ ref=document.referrer||''; }catch(e){}
+      var sameSite = ref.indexOf(location.origin+'/')===0 || ref===location.origin;
+      if(!sameSite){ try{ window.top.location = window.location.href; }catch(e){} document.documentElement.style.display='none'; return false; }
+      return true;
+    }catch(e){ return false; }
+  })();
+  if(window.__CARO_INFRAME){ var _lg=document.getElementById('loginGate'); if(_lg) _lg.style.display='none';
+    /* ★[v108.1] 관제센터 안에 품겼을 땐 상단바의 로고·시계·관리자·로그아웃이 바깥 헤더와 겹쳐 두 번 보이므로 숨긴다(알림·테마 버튼만 남김) */
+    document.documentElement.classList.add('inframe'); }
+</script>
+<style>
+  html.inframe .topbar .brand, html.inframe .topbar .conn, html.inframe .topbar .clock,
+  html.inframe .topbar .admin, html.inframe .topbar .logout-btn{display:none!important;}
+  html.inframe .topbar{padding-top:6px;padding-bottom:6px;justify-content:flex-end;}
+</style>
+<div class="wrap">
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="logo">CARO MOBILITY</span>
+      <span class="div"></span>
+      <span class="ttl"><b>통합 관제 대시보드</b> · Fleet Control <small id="caroSyncVer" style="color:#7bb89a;font-size:10px;letter-spacing:1px;">SYNC-v40</small></span>
+    </div>
+    <div class="topright">
+      <span class="conn"><span class="dot"></span>실시간 연결</span>
+      <button class="notif-btn on" id="notifBtn" title="충격·과속 이벤트 알림 켜기/끄기" onclick="caroToggleNotif()"><span class="ic">🔔</span><span class="lbl">알림</span></button>
+      <span class="clock" id="clock">--:--:--</span>
+      <button class="theme-btn" id="themeBtn" title="라이트/다크 전환" aria-label="테마 전환"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.5A8 8 0 1 1 10.5 4a6.3 6.3 0 0 0 9.5 9.5Z"/></svg></button>
+      <div class="admin">
+        <span class="av">C</span>
+        <span class="nm" id="adminNm">관리자<small id="adminEmail">—</small></span>
+      </div>
+      <button class="logout-btn" id="logoutBtn" title="보안을 위해 프로그램은 로그아웃으로만 종료합니다">로그아웃 · 종료</button>
+    </div>
+  </div>
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab active" data-tab="dash">관제 대시보드</button>
+    <button class="tab" data-tab="price">요금 관리</button>
+    <button class="tab" data-tab="resv">예약 관리</button>
+    <button class="tab" data-tab="notice">공지·이벤트</button>
+    <button class="tab" data-tab="chat">상담 통계</button>
+    <button class="tab" data-tab="debt">미납·정지</button>
+    <button class="tab" data-tab="members">회원</button>
+    <button class="tab" data-tab="set">설정</button>
+  </div>
+  <!-- ===================== TAB: DASHBOARD ===================== -->
+  <section id="tab-dash">
+    <div class="kpis" id="kpis"></div>
+    <div class="ratebar" id="rateStrip"></div>
+    <div class="grid">
+      <!-- fleet -->
+      <div class="card">
+        <div class="card-hd">
+          <div><h3>차량 현황</h3></div>
+          <button class="btn gold" onclick="toast('차량 등록 폼은 다음 단계에서 연결됩니다')">+ 차량 등록</button>
+        </div>
+        <div class="tbl-scroll">
+          <table class="fleet">
+            <thead><tr>
+              <th>차량</th><th>등급</th><th>상태</th><th>연료량</th><th>위치</th><th>층수</th><th>최근</th><th></th>
+            </tr></thead>
+            <tbody id="fleetBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <!-- live monitor -->
+      <aside class="card live">
+        <div class="card-hd">
+          <h3>대여자 · 원격제어</h3><span class="pill" id="livePill">고객센터</span>
+        </div>
+        <div class="lv-body">
+          <div class="lv-veh">
+            <div class="nm" id="lvName">—<small id="lvPlate"></small></div>
+            <span class="st" id="lvStatus"></span>
+          </div>
+          <!-- ★ 대여자 정보 (선택 차량의 현재 대여자 이름·연락처·기간) -->
+          <div class="lv-renter" id="lvRenter"></div>
+          <div class="lv-stats">
+            <div class="stat"><div class="l">현재 층수</div><div class="v gold" id="lvFloor">—</div></div>
+            <div class="stat"><div class="l">고도(입구 대비)</div><div class="v" id="lvAlt">—</div></div>
+            <div class="stat"><div class="l">연료량</div><div class="v" id="lvBat">—</div></div>
+            <div class="stat"><div class="l">상태</div><div class="v" id="lvMove" style="font-size:18px">—</div></div>
+          </div>
+          <!-- 차량 실시간 지도 : 와드 마커 (3D 나선 위에 배치) -->
+          <div class="mapwrap">
+            <span class="ytag">차량 실시간 위치</span>
+            <span class="mpill" id="mapPill">GPS 수신 대기</span>
+            <div id="fleetMap"></div>
+          </div>
+          <!-- 3D 나선 -->
+          <div class="chartwrap" style="height:238px">
+            <span class="ytag">3D 나선 · 기압+자이로 (고도+회전)</span>
+            <canvas id="liveChart"></canvas>
+          </div>
+          <div class="helix-stats">
+            <div class="hs"><div class="hl">누적 회전</div><div class="hv" id="hsRot">—</div></div>
+            <div class="hs"><div class="hl">현재 깊이</div><div class="hv" id="hsDepth">—</div></div>
+          </div>
+          <div class="lv-alert" id="lvAlert"></div>
+          <div class="lv-loc">📍 <b id="lvLoc">—</b></div>
+          <!-- 원격 제어 : 3D 나선 아래 배치 -->
+          <div class="lv-ctrl">
+            <div class="lv-ctrl-hd">🔧 원격 제어 <b id="ctrlCar" style="color:var(--muted);font-weight:500"></b><small>원격 실행</small></div>
+            <div class="lv-ctrl-btns">
+              <button class="cbtn open"   onclick="caroAdminCmd('unlock')">🔓 문 열기</button>
+              <button class="cbtn lock"   onclick="caroAdminCmd('lock')">🔒 문 잠그기</button>
+              <button class="cbtn hazard" onclick="caroAdminCmd('hazard')">⚠ 비상등</button>
+            </div>
+            <div class="fw-wrap">
+              <!-- ★[23차] 원격 펌웨어 업데이트는 단말이 지원하지 않음(USB 전용) — 서버도 거부하므로 버튼 제거 -->
+            </div>
+            <!-- 층 보정 : 해당 차량 위치 조정 (지하10층~지상10층) -->
+            <div class="cal-wrap">
+              <div class="cal-hd">🏢 층보정 — 해당 차량 위치 조정 · 이 차가 <b>지금 있는 실제 층</b>을 눌러 기준을 맞춥니다</div>
+              <div class="cal-row">
+                <button class="fbtn b" onclick="caroSetFloor('B10')">B10</button>
+                <button class="fbtn b" onclick="caroSetFloor('B9')">B9</button>
+                <button class="fbtn b" onclick="caroSetFloor('B8')">B8</button>
+                <button class="fbtn b" onclick="caroSetFloor('B7')">B7</button>
+                <button class="fbtn b" onclick="caroSetFloor('B6')">B6</button>
+                <button class="fbtn b" onclick="caroSetFloor('B5')">B5</button>
+                <button class="fbtn b" onclick="caroSetFloor('B4')">B4</button>
+                <button class="fbtn b" onclick="caroSetFloor('B3')">B3</button>
+                <button class="fbtn b" onclick="caroSetFloor('B2')">B2</button>
+                <button class="fbtn b" onclick="caroSetFloor('B1')">B1</button>
+                <button class="fbtn" onclick="caroSetFloor('1')">1F</button>
+                <button class="fbtn" onclick="caroSetFloor('2')">2F</button>
+                <button class="fbtn" onclick="caroSetFloor('3')">3F</button>
+                <button class="fbtn" onclick="caroSetFloor('4')">4F</button>
+                <button class="fbtn" onclick="caroSetFloor('5')">5F</button>
+                <button class="fbtn" onclick="caroSetFloor('6')">6F</button>
+                <button class="fbtn" onclick="caroSetFloor('7')">7F</button>
+                <button class="fbtn" onclick="caroSetFloor('8')">8F</button>
+                <button class="fbtn" onclick="caroSetFloor('9')">9F</button>
+                <button class="fbtn" onclick="caroSetFloor('10')">10F</button>
+              </div>
+              <div class="cal-reset-wrap">
+                <button class="cal-reset" onclick="caroResetFloor()">↺ 기준 초기화 (GPS 재학습)</button>
+              </div>
+            </div>
+          </div>
+          <!-- 기기 상태 진단 : 각 센서·통신 정상 여부 한눈에 -->
+          <div class="diag" id="diagPanel">
+            <div class="diag-hd">🩺 기기 상태 진단 <b id="diagCar" style="color:var(--muted);font-weight:500"></b></div>
+            <div class="diag-grid" id="diagGrid">
+              <div class="diag-it"><span class="k">통신</span><span class="val" id="dgComm"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">마지막 수신</span><span class="val" id="dgSeen">—</span></div>
+              <div class="diag-it"><span class="k">GPS 위성</span><span class="val" id="dgGps"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">기압계(고도)</span><span class="val" id="dgBme"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">자이로(방향)</span><span class="val" id="dgImu"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">환경</span><span class="val" id="dgEnv"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">지상기준 학습</span><span class="val" id="dgGround"><span class="diag-dot"></span>—</span></div>
+              <div class="diag-it"><span class="k">주행 상태</span><span class="val" id="dgMove">—</span></div>
+              <div class="diag-it"><span class="k">펌웨어</span><span class="val" id="dgFw">—</span></div>
+              <div class="diag-it"><span class="k">업데이트</span><span class="val" id="dgOta">—</span></div>
+            </div>
+          </div>
+          <!-- 주행·이벤트 기록 : 최하단 배치 -->
+          <div class="lv-log">
+            <div class="lv-log-hd">
+              <span>주행·이벤트 기록 <b id="logCar" style="color:var(--muted);font-weight:500"></b></span>
+              <span class="pill" id="logCount">0건</span>
+            </div>
+            <div class="lv-log-sub">
+              <select id="logDate" onchange="renderLogs()"><option value="ALL">전체 날짜</option></select>
+              <span class="btns">
+                <button class="btn sm" onclick="exportLogCsv()">이 날짜 CSV</button>
+                <button class="btn sm" onclick="exportAllDaysCsv()">일자별 전체</button>
+              </span>
+            </div>
+            <div class="lv-log-scroll">
+              <table class="lv-log-tbl" id="logTable">
+                <colgroup><col class="c-t"><col class="c-e"><col class="c-f"><col class="c-s"></colgroup>
+                <thead><tr><th>시각</th><th>종류</th><th>층</th><th>속도</th></tr></thead>
+                <tbody id="logBody"><tr><td colspan="4" class="lv-log-empty">기록 수신 대기…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <!-- ===================== TAB: PRICE ===================== -->
+  <section id="tab-price" class="hide">
+    <div class="card">
+      <div class="card-hd"><div><h3>차량별 요금 관리</h3></div></div>
+      <div class="demo-note" style="margin:0 0 2px">💰 차량마다 <b>시간당 요금</b>과 <b>km당 주행요금</b>을 정하면 손님 앱에 바로 반영됩니다. <b>무료 km</b> = 그 거리까지는 주행요금이 무료예요.</div>
+      <div class="tbl-scroll">
+        <table class="ptable">
+          <thead><tr><th>차량</th><th>등급</th><th>시간당 (원)</th><th>km당 (원)</th><th>무료 km</th><th></th></tr></thead>
+          <tbody id="priceBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <!-- ===================== TAB: RESV ===================== -->
+  <section id="tab-resv" class="hide">
+    <div class="card">
+      <div class="card-hd"><h3>예약 관리</h3>
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="sortbtns">
+            <button class="sortb active" id="sortNew" onclick="setResvSort('new')">최신순</button>
+            <button class="sortb" id="sortOld" onclick="setResvSort('old')">오래된순</button>
+          </div>
+          <span class="sub" id="resvCount"></span>
+        </div>
+      </div>
+      <!-- ★[24차] 검색·상태 필터 -->
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 0 10px;">
+        <input id="resvQ" placeholder="검색: 예약번호 · 이름 · 전화 · 이메일 · 차량번호" oninput="setResvFilter()" style="flex:1;min-width:220px;background:var(--panel2,#1f2228);border:1px solid var(--border,#333);color:var(--txt,#ddd);border-radius:10px;padding:9px 12px;font-size:13px;">
+        <select id="resvSt" onchange="setResvFilter()" style="background:var(--panel2,#1f2228);border:1px solid var(--border,#333);color:var(--txt,#ddd);border-radius:10px;padding:9px 10px;font-size:13px;">
+          <option value="">전체 상태</option><option>예약확정</option><option>대여중</option><option>반납지연</option><option>반납완료</option><option>취소</option><option>사고·고장</option>
+        </select>
+        <select id="resvDays" onchange="setResvFilter()" style="background:var(--panel2,#1f2228);border:1px solid var(--border,#333);color:var(--txt,#ddd);border-radius:10px;padding:9px 10px;font-size:13px;">
+          <option value="">전체 기간</option><option value="1">오늘</option><option value="7">최근 7일</option><option value="30">최근 30일</option>
+        </select>
+        <button class="btn sm" onclick="exportResvCsv()">CSV 저장</button>
+      </div>
+      <div class="tbl-scroll">
+        <table>
+          <thead><tr><th>예약번호</th><th>차량</th><th>이용자</th><th>기간</th><th>상태</th><th>동작</th></tr></thead>
+          <tbody id="resvBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <!-- ===================== TAB: NOTICE ===================== -->
+  <section id="tab-notice" class="hide">
+    <div class="card">
+      <div class="card-hd"><h3>공지·이벤트 배너</h3></div>
+      <div class="panel-body">
+        <div id="noticeList"></div>
+        <div class="addrow">
+          <input id="noticeInput" placeholder="새 공지/이벤트 제목 입력..." />
+          <button class="btn gold" onclick="addNotice()">추가</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- ===================== TAB: SETTINGS ===================== -->
+  <!-- ===================== TAB: 상담 통계 ===================== -->
+  <section id="tab-chat" class="hide">
+    <div id="ssRoot"></div>
+  </section>
+  <!-- ===================== TAB: 미납·정지 ===================== -->
+  <section id="tab-debt" class="hide">
+    <div id="debtRoot"></div>
+  </section>
+  <section id="tab-members" class="hide">
+    <div id="membersRoot"></div>
+  </section>
+  <section id="tab-set" class="hide">
+    <div class="grid" style="grid-template-columns:1fr 1fr">
+      <div class="card">
+        <div class="card-hd"><h3>관리자 계정</h3><button class="btn sm gold" onclick="toast('계정 추가는 다음 단계에서 연결됩니다')">+ 계정</button></div>
+        <div class="panel-body" id="acctList"></div>
+      </div>
+      <div class="card">
+        <div class="card-hd"><h3>시스템</h3></div>
+        <div class="panel-body">
+          <table class="ptable">
+            <tbody>
+              <tr><td>앱 버전</td><td style="text-align:right;color:var(--gold-soft);font-family:'Saira'">v3.0.0</td></tr>
+              <tr><td>등록 차량</td><td style="text-align:right" id="setCars">—</td></tr>
+              <tr><td>연결 기기(IoT)</td><td style="text-align:right" id="setDev">—</td></tr>
+              <tr><td>데이터 소스</td><td style="text-align:right;color:var(--muted)">localStorage → Firestore 전환 예정</td></tr>
+              <tr><td>지도 중심</td><td style="text-align:right;font-family:'Saira'">37.4563, 126.7052 (인천)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<div id="toast"></div>
+<!-- 차량 수정 모달 -->
+<div id="editModal" class="emodal">
+  <div class="ebox">
+    <div class="ehd"><h3 id="em-title">차량 수정</h3><button class="eclose" onclick="closeEdit()">✕</button></div>
+    <div class="ebody">
+      <div class="ephoto"><img id="em-img" src="" alt="" onerror="this.style.display='none';document.getElementById('em-noimg').style.display='flex'" /><span id="em-noimg">사진 없음</span></div>
+      <label>사진 URL</label>
+      <input id="em-image" placeholder="https://... 이미지 주소 붙여넣기" oninput="emPreview()" />
+      <label>차량명</label>
+      <input id="em-name" />
+      <label>번호판</label>
+      <input id="em-plate" />
+      <div class="erow">
+        <div style="flex:1"><label>시간당 요금 (원)</label><input id="em-price" type="number" /></div>
+        <div style="flex:1"><label>상태</label>
+          <select id="em-status">
+            <option value="available">이용가능</option>
+            <option value="busy">이용중</option>
+            <option value="unavailable">사용불가</option>
+          </select></div>
+      </div>
+      <label>위치</label>
+      <input id="em-place" />
+    </div>
+    <div class="efoot">
+      <button class="btn" onclick="closeEdit()">취소</button>
+      <button class="btn gold" onclick="saveEdit()">저장</button>
+    </div>
+  </div>
+</div>
+<script>
+/* ── 라이트/다크 화면 모드 ──
+   ★[v110.44] 관제와 같은 저장값(caro_theme)을 쓴다 → 한쪽에서 바꾸면 다른 쪽도 같은 모드.
+   · 관제 안(iframe)에 들어 있으면 관제 화면을 그대로 따라가고, 이쪽 단추는 숨긴다
+   · 따로 열었을 때 : 저장한 적이 없으면 지금까지처럼 라이트 */
+(function(){
+  var KEY='caro_theme', OLD='caro_admin_theme';
+  var _MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.5A8 8 0 1 1 10.5 4a6.3 6.3 0 0 0 9.5 9.5Z"/></svg>';
+  var _SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>';
+  function byParent(){ try{ return !!window.__CARO_INFRAME && typeof window.parent.themeToggle==='function'; }catch(e){ return false; } }
+  function getTheme(){
+    try{ if(byParent()){ var p=window.parent.document.documentElement.getAttribute('data-theme'); if(p==='light'||p==='dark') return p; } }catch(e){}
+    try{ var t=localStorage.getItem(KEY)||localStorage.getItem(OLD); if(t==='dark'||t==='light') return t; }catch(e){}
+    return 'light'; }
+  function saveTheme(t){ try{ localStorage.setItem(KEY,t); localStorage.setItem(OLD,t); }catch(e){} }
+  function applyTheme(t){
+    t=(t==='dark')?'dark':'light';
+    document.documentElement.setAttribute('data-theme', t);
+    try{ document.documentElement.classList.toggle('byparent', byParent()); }catch(e){}
+    var b=document.getElementById('themeBtn'); if(b){ b.innerHTML=((t==='dark')?_SUN:_MOON)+'<span>'+((t==='dark')?'라이트 모드':'다크 모드')+'</span>'; b.title=(t==='dark')?'밝은 화면으로 바꾸기':'어두운 화면으로 바꾸기'; }
+    var mt=document.querySelector('meta[name="theme-color"]'); if(mt) mt.setAttribute('content', t==='dark'?'#141518':'#eef1f5');
+    try{ if(window.caroRedrawChart) window.caroRedrawChart(); }catch(e){}
+  }
+  /* 최대한 빨리 적용(깜빡임 최소화) */
+  applyTheme(getTheme());
+  function bind(){
+    applyTheme(getTheme());
+    var b=document.getElementById('themeBtn');
+    if(b && !b._caroBound){ b._caroBound=1;
+      b.addEventListener('click', function(){ var n=(document.documentElement.getAttribute('data-theme')==='dark')?'light':'dark'; saveTheme(n); applyTheme(n); });
+    }
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+  /* 같은 PC 의 다른 창(관제·현황판)에서 바꾸면 따라 바뀐다 */
+  window.addEventListener('storage', function(e){ try{ if(e.key===KEY && (e.newValue==='light'||e.newValue==='dark') && !byParent()) applyTheme(e.newValue); }catch(x){} });
+  window.caroApplyTheme=applyTheme;
+})();
+
+</script>
+<script>
+(function(){
+  'use strict';
+  var FLOOR_H = 3.3;
+  // ── fleet (Firestore 실시간 연동) ──
+  var FLEET = [];          // cars + bl_cars 컬렉션에서 실시간 수신
+  var selectedId = null;
+  // ── helpers ──
+  function floorOf(a){ var fl=1+Math.round(a/FLOOR_H);
+    return fl>=1 ? {code:fl+'F', ko:'지상 '+fl+'층'} : {code:'B'+(1-fl), ko:'지하 '+(1-fl)+'층'}; }
+  // 기기가 직접 보고한 층 번호(펌웨어 층보정·학습 반영) 우선 사용
+  function floorOfNum(fl){ return fl>=1 ? {code:fl+'F', ko:'지상 '+fl+'층'} : {code:'B'+(1-fl), ko:'지하 '+(1-fl)+'층'}; }
+  // 표시용 층: 기기 보고 floor가 있으면 그걸(정확), 없으면 고도로 추정
+  function floorView(v){ if(v && typeof v.devFloor==='number') return floorOfNum(v.devFloor);
+    if(v && typeof v.alt==='number') return floorOf(v.alt); return null; }
+  function batColor(b){ if(b==null) return '#3a3d44'; return b>50?'#c8a96e':(b>20?'#e0a86c':'#d57a68'); }
+  function batText(b){ return (b==null)?'—':b+'%'; }
+  function batWidth(b){ return (b==null)?0:b; }
+  function stCls(s){
+    switch(s){
+      case '대여중': case '이용중': return 's-rent';
+      case '반납완료': return 's-done';
+      case '취소': return 's-cancel';
+      case '사고·고장': return 's-fault';
+      case '예약확정': return 's-booked';
+      case '반납지연': return 's-late';
+      case '점검': case '점검·불가': return 's-maint';
+      case '이용가능': return 's-avail';
+      default: return 's-avail';
+    }
+  }
+  function stClass(s){ return stCls(s); }
+  // 차량의 '현재 상태'를 예약 데이터와 교차 계산
+  function digOnly(x){ return (''+x).replace(/\D/g,''); }
+  function resvHitsCarExact(r, v){
+    if(!r.carNo) return false;
+    var a=parseInt(digOnly(r.carNo),10), b=parseInt(digOnly(v.docId||''),10);
+    return !isNaN(a)&&!isNaN(b)&&a===b;
+  }
+  var _rNumFor=null, _rNum=false;
+  function resvIsNumbered(){
+    if(_rNumFor===resv) return _rNum;
+    _rNumFor=resv;
+    _rNum = resv.some(function(r){ return FLEET.some(function(v){ return resvHitsCarExact(r,v); }); });
+    return _rNum;
+  }
+  function carEffectiveStatus(v){
+    if(v.status==='점검') return '점검·불가';
+    var nm=(''+(v.name||'')).trim();
+    var numbered=resvIsNumbered();
+    var m=resv.filter(function(r){
+      return numbered ? resvHitsCarExact(r, v)
+                      : (r.car && nm && (''+r.car).trim()===nm);
+    });
+    if(!m.length) return '이용가능';
+    var now=Date.now();
+    if(m.some(function(r){return liveStatus(r)==='반납지연';})) return '반납지연';
+    if(m.some(function(r){return liveStatus(r)==='대여중';}))   return '대여중';
+    if(m.some(function(r){return liveStatus(r)==='예약확정' && (!r.sMs || r.sMs>now);})) return '예약확정';
+    return '이용가능';
+  }
+  // ── KPIs ──
+  function renderKPIs(){
+    var total=FLEET.length;
+    var eff=FLEET.map(carEffectiveStatus);
+    var avail=eff.filter(function(s){return s==='이용가능'||s==='예약확정';}).length;
+    var inuse=eff.filter(function(s){return s==='대여중'||s==='반납지연';}).length;
+    var bad=eff.filter(function(s){return s==='점검·불가';}).length;
+    var bats=FLEET.filter(function(v){return typeof v.battery==='number';});
+    var avgBat=bats.length?Math.round(bats.reduce(function(s,v){return s+v.battery;},0)/bats.length):0;
+    var rT=resv.length;
+    function rc(s){ return resv.filter(function(r){return liveStatus(r)===s;}).length; }
+    var cActive=rc('예약확정')+rc('대여중'), cCancel=rc('취소'), cReturn=rc('반납완료'), cFault=rc('사고·고장');
+    function pct(n){ return rT?Math.round(n/rT*100):0; }
+    var cards=[
+      {l:'전체 차량', n:total, c:''},
+      {l:'이용 가능', n:avail, c:'ok'},
+      {l:'이용 중', n:inuse, c:'use'},
+      {l:'점검·불가', n:bad, c:'bad'},
+      {l:'평균 연료량', n:avgBat, u:'%', c:'accent'},
+      {l:'누적 사용량', n:rT, u:'건', c:'accent'}
+    ];
+    document.getElementById('kpis').innerHTML = cards.map(function(k){
+      return '<div class="kpi '+(k.c==='accent'?'accent':'')+'"><div class="lab">'+k.l+'</div>'+
+        '<div class="num '+(k.c&&k.c!=='accent'?k.c:'')+'">'+k.n+(k.u?'<small>'+k.u+'</small>':'')+'</div></div>';
+    }).join('');
+    function ri(l,p,c){ return '<div class="ri"><span>'+l+'</span><b class="'+c+'">'+p+'%</b></div>'; }
+    document.getElementById('rateStrip').innerHTML =
+      ri('예약률',pct(cActive),'ok')+
+      ri('취소률',pct(cCancel),'bad')+
+      ri('정상 반납률',pct(cReturn),'use')+
+      ri('고장률',pct(cFault),'warn');
+    var sc=document.getElementById('setCars'), sd=document.getElementById('setDev');
+    if(sc) sc.textContent=total+'대'; if(sd) sd.textContent=total+'대 연결됨';
+  }
+  // ── fleet table ──
+  function carNum(v){ var n=parseInt((''+(v.docId||'')).replace(/\D/g,''),10); return isNaN(n)?999999:n; }
+  function renderFleet(){
+    var list = FLEET.slice().sort(function(a,b){ return carNum(a)-carNum(b); });
+    var rows = list.map(function(v){
+      var es=carEffectiveStatus(v);
+      var hasAlt=(typeof v.alt==='number'), f=floorView(v), st=stCls(es);
+      var unavail=(v.status==='점검');
+      var muted=_vehMuted[v.id];
+      return '<tr class="'+(v.id===selectedId?'sel':'')+(unavail?' rowbad':'')+'" data-id="'+v.id+'">'+
+        '<td><div class="vn"><span class="vbell'+(muted?' muted':'')+'" onclick="event.stopPropagation();caroBellToggle(\''+v.id+'\')" title="이 차량 이벤트 알림 켜기/끄기">'+bellSvg(muted)+'</span>'+
+          '<span class="vtext"><b class="carname" ondblclick="event.stopPropagation();openEdit(\''+v.id+'\')" title="클릭: 관제 보기 · 더블클릭: 정보 수정">'+esc(v.name)+'</b><small>'+esc(v.plate||'번호판 미등록')+'</small></span></div></td>'+
+        '<td><span class="grade '+(v.grade==='THE BLACK'?'black':'')+'">'+esc(v.grade)+'</span></td>'+
+        '<td><span class="st '+st+'"><i></i>'+esc(es)+'</span></td>'+
+        '<td><div class="bat"><div class="track"><div class="fill" style="width:'+batWidth(v.battery)+'%;background:'+batColor(v.battery)+'"></div></div><span>'+batText(v.battery)+'</span></div></td>'+
+        '<td style="color:var(--muted)">'+esc(v.place)+'</td>'+
+        '<td><span class="floor-badge">'+((v.status==='점검'||!f)?'—':f.code)+'</span></td>'+
+        '<td style="color:var(--muted2);font-family:Saira;font-size:12px">'+devRecentCell(v)+'</td>'+
+        '<td><button class="btn sm stbtn" onclick="event.stopPropagation();toggleStatus(\''+v.id+'\')">'+(unavail?'복구':'사용불가')+'</button></td>'+
+      '</tr>';
+    }).join('');
+    document.getElementById('fleetBody').innerHTML = rows ||
+      '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:26px">Firestore 연결 중… 등록된 차량이 여기에 실시간으로 표시됩니다.</td></tr>';
+    document.querySelectorAll('#fleetBody tr[data-id]').forEach(function(tr){
+      tr.addEventListener('click', function(){
+        selectedId=tr.getAttribute('data-id'); _liveKey=null;   // 즉시 새 차량으로 재렌더
+        renderFleet(); renderLive(); syncLogsToSelection(); caroMapUpdate();
+      });
+    });
+  }
+  window.toggleStatus = function(id){
+    var v=FLEET.find(function(x){return x.id===id;}); if(!v) return;
+    if(!(window.caroCan('cars')||window.caroCan('pricing'))){ toast('차량 상태 변경은 [차량 관리] 권한이 필요합니다'); return; }
+    var db=window.FB_DB, FN=window.FB_FN;
+    var makeUnavail=(v.status!=='점검');
+    var newStatus=makeUnavail?'unavailable':'available';
+    v.status=makeUnavail?'점검':'이용가능';
+    renderFleet(); renderKPIs(); if(id===selectedId) renderLive();
+    if(!db||!FN){ toast('연결 대기 중'); return; }
+    FN.setDoc(FN.doc(db, v.col, v.docId), { status:newStatus, devDisabled:makeUnavail }, { merge:true })
+      .then(function(){ toast(v.name+(makeUnavail?' → 사용불가 (앱에도 반영)':' → 복구됨')); })
+      .catch(function(e){ v.status=makeUnavail?'이용가능':'점검'; renderFleet(); renderKPIs(); if(id===selectedId) renderLive(); toast('저장 실패: 관리자 권한 확인'); console.error(e); });   /* ★[v108] 실패 시 화면 되돌림 */
+  };
+  // ── 차량 수정 모달 ──
+  var editId=null;
+  window.openEdit=function(id){
+    var v=FLEET.find(function(x){return x.id===id;}); if(!v) return;
+    editId=id; var r=v.raw||{};
+    document.getElementById('em-title').textContent=v.name+' · 차량 수정';
+    document.getElementById('em-name').value=v.name||'';
+    document.getElementById('em-plate').value=v.plate||'';
+    document.getElementById('em-price').value=(r.pricePerHour||r.price||r.hourPrice||'');
+    document.getElementById('em-place').value=(r.place||r.location||v.place||'');
+    document.getElementById('em-image').value=(r.image||r.img||r.photo||r.imageUrl||r.imgUrl||r.thumbnail||'');
+    var s=(''+(r.status||'available')).toLowerCase();
+    document.getElementById('em-status').value=
+      (/busy|use|rent|이용중/.test(s))?'busy':
+      (/unavail|maint|점검|off|disable|사고|고장/.test(s))?'unavailable':'available';
+    emPreview();
+    document.getElementById('editModal').classList.add('show');
+  };
+  window.closeEdit=function(){ document.getElementById('editModal').classList.remove('show'); editId=null; };
+  window.emPreview=function(){ var u=document.getElementById('em-image').value.trim();
+    var img=document.getElementById('em-img'), no=document.getElementById('em-noimg');
+    if(u){ img.src=u; img.style.display='block'; no.style.display='none'; }
+    else { img.style.display='none'; no.style.display='flex'; } };
+  window.saveEdit=function(){
+    var v=FLEET.find(function(x){return x.id===editId;}); if(!v) return;
+    var db=window.FB_DB, FN=window.FB_FN;
+    if(!db||!FN){ toast('연결 대기 중'); return; }
+    var data={
+      name: document.getElementById('em-name').value.trim(),
+      plate: document.getElementById('em-plate').value.trim(),
+      status: document.getElementById('em-status').value,
+      pricePerHour: Number(document.getElementById('em-price').value)||0,
+      place: document.getElementById('em-place').value.trim(),
+      image: document.getElementById('em-image').value.trim(),
+      img: document.getElementById('em-image').value.trim()
+    };
+    FN.setDoc(FN.doc(db, v.col, v.docId), data, { merge:true })
+      .then(function(){ toast(data.name+' 저장 완료 (앱에도 반영)'); closeEdit(); })
+      .catch(function(e){ toast('저장 실패: 관리자 권한 확인'); console.error(e); });
+  };
+  // ── live panel ──
+  var cv=document.getElementById('liveChart'), ctx=cv.getContext('2d'), CW=0,CH=0,DPR=1;
+  var rcv=document.getElementById('rotChart'), rctx=rcv?rcv.getContext('2d'):null, RW=0,RH=0;
+  function resizeChart(){ var r=cv.getBoundingClientRect(); DPR=window.devicePixelRatio||1;
+    CW=r.width; CH=r.height; cv.width=CW*DPR; cv.height=CH*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+    resizeRot(); }
+  function resizeRot(){ if(!rcv||!rctx) return; var r=rcv.getBoundingClientRect(); DPR=window.devicePixelRatio||1;
+    RW=r.width; RH=r.height; rcv.width=RW*DPR; rcv.height=RH*DPR; rctx.setTransform(DPR,0,0,DPR,0,0); }
+  window.addEventListener('resize', resizeChart);
+  function chartColors(){
+    var dark=document.documentElement.getAttribute('data-theme')==='dark';
+    return dark
+      ? {line:'#dcc28f', base:'rgba(200,169,110,.30)', grid:'rgba(255,255,255,.045)', baseLbl:'rgba(200,169,110,.7)', lbl:'rgba(134,139,148,.55)', fill:'rgba(200,169,110,.15)', dot:'#f0dca6', glow:'rgba(200,169,110,.55)', empty:'rgba(134,139,148,.6)'}
+      : {line:'#18191c', base:'rgba(24,25,28,.30)', grid:'rgba(24,25,28,.06)', baseLbl:'rgba(24,25,28,.55)', lbl:'rgba(122,130,141,.7)', fill:'rgba(24,25,28,.12)', dot:'#18191c', glow:'rgba(24,25,28,.22)', empty:'rgba(122,130,141,.7)'};
+  }
+  window.caroRedrawChart=function(){ try{ resizeChart(); renderLive(); }catch(e){} };
+  /* ★ 선택 차량의 '현재 대여자' 카드 채우기 (대여중/반납지연 우선, 없으면 임박 예약확정) */
+  function renderRenter(v){
+    var el=document.getElementById('lvRenter'); if(!el) return;
+    if(!v){ el.innerHTML=''; return; }
+    var numbered=resvIsNumbered(), nm=(''+(v.name||'')).trim();
+    var m=resv.filter(function(r){ return numbered?resvHitsCarExact(r,v):(r.car&&nm&&(''+r.car).trim()===nm); });
+    var cur=m.filter(function(r){var s=liveStatus(r);return s==='대여중'||s==='반납지연';})
+             .sort(function(a,b){return (a.eMs||0)-(b.eMs||0);})[0]
+          || m.filter(function(r){return liveStatus(r)==='예약확정';})
+             .sort(function(a,b){return (a.sMs||0)-(b.sMs||0);})[0] || null;
+    if(!cur){ el.innerHTML='<div class="rt">대여자 정보</div><div class="rempty">현재 대여 중인 고객이 없습니다</div>'; return; }
+    var s=liveStatus(cur);
+    var badge = s==='반납지연'?'<span class="rbadge late">반납지연</span>'
+              : s==='대여중'?'<span class="rbadge on">대여중</span>'
+              : '<span class="rbadge soon">예약확정</span>';
+    var phone=(''+(cur.phone||'')).trim();
+    var telHtml = phone ? caroPii.span('phone', phone, {col:'reservations', id:cur.no}) : '<span style="color:var(--muted2)">미등록</span>';   /* ★[v108.5] 가림 + 사유 기록 후 열람 */
+    el.innerHTML='<div class="rt">대여자 정보</div>'
+      +'<div class="rrow"><span class="rk">상태</span><span class="rv">'+badge+'</span></div>'
+      +'<div class="rrow"><span class="rk">대여자</span><span class="rv">'+esc(caroPii.name(cur.user||'-'))+'</span></div>'
+      +'<div class="rrow"><span class="rk">연락처</span><span class="rv">'+telHtml+'</span></div>'
+      +'<div class="rrow"><span class="rk">대여 기간</span><span class="rv" style="font-size:12px;font-weight:600">'+esc(cur.period||'-')+'</span></div>';
+  }
+  function renderLive(){
+    var v=FLEET.find(function(x){return x.id===selectedId;});
+    if(!v){
+      document.getElementById('lvName').innerHTML='차량 없음<small>Firestore 연결 대기</small>';
+      document.getElementById('lvStatus').className='st'; document.getElementById('lvStatus').innerHTML='';
+      document.getElementById('lvFloor').textContent='—'; document.getElementById('lvAlt').textContent='—';
+      document.getElementById('lvBat').textContent='—'; document.getElementById('lvMove').textContent='—';
+      document.getElementById('lvLoc').textContent='—'; drawChart(null); drawRotation(null); updateAlert(null); renderDiag(null); renderRenter(null); return;
+    }
+    var es=carEffectiveStatus(v);
+    var hasAlt=(typeof v.alt==='number'), f=floorView(v), st=stCls(es);
+    document.getElementById('lvName').innerHTML = esc(v.name)+'<small>'+esc(v.plate||'번호판 미등록')+' · '+esc(v.grade)+'</small>';
+    document.getElementById('lvStatus').className='st '+st;
+    document.getElementById('lvStatus').innerHTML='<i></i>'+esc(es);
+    renderRenter(v);   /* ★ 대여자 정보 카드 갱신 */
+    document.getElementById('lvFloor').textContent = (v.status==='점검'||!f)?'—':f.code;
+    document.getElementById('lvAlt').textContent = hasAlt?((v.alt>=0?'+':'')+v.alt.toFixed(1)+'m'):'기기 미연결';
+    document.getElementById('lvBat').textContent = batText(v.battery);
+    var _spd=(typeof v.speed==='number')?Math.round(v.speed):null;
+    document.getElementById('lvMove').textContent = !hasAlt?'—':(v.status==='점검'?'점검중':(v.moving?('주행중'+(_spd!=null?(' '+_spd+'km/h'):'')):'정지'));
+    document.getElementById('lvLoc').textContent = v.place + (f?('  ·  '+f.ko):'');
+    drawChart(v); drawRotation(v); updateAlert(v); renderDiag(v);
+  }
+
+  // ═══════════ 기기 상태 진단 패널 ═══════════
+  function dgSet(id, dotCls, txt){
+    var el=document.getElementById(id); if(!el) return;
+    el.innerHTML='<span class="diag-dot '+(dotCls||'')+'"></span>'+txt;
+  }
+  function renderDiag(v){
+    var carEl=document.getElementById('diagCar'); if(carEl) carEl.textContent = v?('· '+v.name):'';
+    if(!v || typeof v.alt!=='number' && v.lat==null && v.devLastSeen==null){
+      ['dgComm','dgGps','dgBme','dgImu','dgEnv','dgGround'].forEach(function(id){ dgSet(id,'', '기기 미연결'); });
+      var s=document.getElementById('dgSeen'); if(s)s.textContent='—';
+      var m=document.getElementById('dgMove'); if(m)m.textContent='—';
+      return;
+    }
+    // 통신
+    if(v.devOnline) dgSet('dgComm','ok','온라인');
+    else dgSet('dgComm','bad','오프라인');
+    // 마지막 수신
+    var seenEl=document.getElementById('dgSeen');
+    if(seenEl){ if(v.devLastSeen){ var mn=Math.floor((Date.now()-v.devLastSeen.getTime())/60000);
+      seenEl.textContent = mn<1?'방금':(mn<60?(mn+'분 전'):(Math.floor(mn/60)+'시간 전')); } else seenEl.textContent='—'; }
+    // GPS
+    if(v.sats!=null && v.sats>0) dgSet('dgGps', (v.sats>=6?'ok':'warn'), '위성 '+v.sats+'개 · fix O');
+    else if(v.lat!=null) dgSet('dgGps','warn','좌표만');
+    else dgSet('dgGps','bad','실내(fix X)');
+    // 기압계(고도)
+    if(typeof v.alt==='number') dgSet('dgBme','ok','정상');
+    else dgSet('dgBme','bad','미연결');
+    // 자이로(방향)
+    if(typeof v.heading==='number') dgSet('dgImu','ok','정상');
+    else dgSet('dgImu','bad','미연결');
+    // 환경(지하/지상/확인중)
+    var env=v.env||'';
+    if(env==='지상') dgSet('dgEnv','ok','지상');
+    else if(/지하/.test(env)) dgSet('dgEnv','warn',esc(env));
+    else dgSet('dgEnv','', esc(env)||'확인중');
+    // 지상기준 학습
+    if(v.groundSet) dgSet('dgGround','ok','완료');
+    else dgSet('dgGround','warn','학습 대기');
+    // 주행 상태
+    var mEl=document.getElementById('dgMove');
+    if(mEl){ var sp=(typeof v.speed==='number')?(' '+Math.round(v.speed)+'km/h'):'';
+      mEl.textContent = v.moving?('주행중'+sp):'정지'; }
+    // 펌웨어 버전 / OTA 상태
+    var fwEl=document.getElementById('dgFw'); if(fwEl) fwEl.textContent = v.fw||'—';
+    var otaEl=document.getElementById('dgOta');
+    if(otaEl){ var o=v.ota||'';
+      var label = !o?'—' : (o==='ok'?'✅ 완료':(o==='downloading'?'⏳ 시작':(/^dl-/.test(o)?('⏳ '+o.slice(3)+'%'):(/^fail/.test(o)?('❌ '+o):o))));
+      otaEl.textContent = label; }
+  }
+
+  // ═══════════ 차량 실시간 지도 ═══════════
+  //   카카오 지도 우선(앱과 동일 키). 로드 실패/도메인 미등록 시 Leaflet+OSM로 자동 폴백.
+  var _mapKind=null;       // 'kakao' | 'leaflet' | null
+  var _kmap=null, _kmk={}; // 카카오 지도·오버레이
+  var _lmap=null, _lmk={}; // Leaflet 지도·마커
+  var _mapFit=false;
+  // 와드(위치) 마커 SVG — 앱 스플래시 와드와 동일 형태
+  function wardHtml(v){
+    var sel=(v.id===selectedId), off=!v.devOnline;
+    var f=floorView(v);
+    var cls='caro-ward'+(sel?' sel':'')+(off?' off':'');
+    return '<div class="'+cls+'">'+
+      '<svg viewBox="132 92 248 350"><path d="M256 396C256 396 360 292 360 208A104 104 0 0 0 152 208C152 292 256 396 256 396Z" fill="currentColor"/><path d="M293 171A52 52 0 1 0 293 245" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round"/></svg>'+
+      '<span class="lab">'+esc(v.name)+(f?(' '+esc(f.code)):'')+'</span></div>';
+  }
+  function pickCar(id){ selectedId=id; renderFleet(); renderLive(); syncLogsToSelection(); caroMapUpdate(); }
+  // 차량 좌표: 기기 GPS(v.lat/lng) 우선, 없으면 위치 문자열("위도, 경도")에서 파싱
+  function carLatLng(v){
+    if(!v) return null;
+    if(typeof v.lat==='number' && typeof v.lng==='number'){
+      // ★ 정차 중 위치 평균화: GPS는 정지 상태에서도 좌표가 ±10~20m 배회함.
+      //   차가 '정지'라고 보고하는 동안 들어오는 좌표를 누적 평균 → 마커가 주차 위치에 딱 고정.
+      //   움직이기 시작하면 즉시 평균을 버리고 원시 좌표로 실시간 추적(지연 없음).
+      if(v.moving===false){
+        if(typeof v._smLat!=='number'){ v._smLat=v.lat; v._smLng=v.lng; v._smN=1; }
+        else if(v.lat!==v._lastRawLat || v.lng!==v._lastRawLng){   // 새 좌표일 때만 표본 추가
+          v._smN=Math.min((v._smN||1)+1, 60);                      // 최근 ~60표본 가중(과거에 눌러붙지 않게)
+          v._smLat += (v.lat-v._smLat)/v._smN;
+          v._smLng += (v.lng-v._smLng)/v._smN;
+        }
+        v._lastRawLat=v.lat; v._lastRawLng=v.lng;
+        return [v._smLat, v._smLng];
+      }
+      v._smLat=undefined; v._smLng=undefined; v._smN=0;            // 주행 시작 → 평균 리셋, 원시 좌표 추적
+      return [v.lat,v.lng];   // 실제 GPS 우선
+    }
+    // ★ 기기 연결 차량은 실제 GPS만 신뢰 → GPS 없으면 '위치없음'(엉뚱한 시드좌표에 안 찍힘).
+    //   미연결(데모) 차량만 목록의 위치문자열을 파싱해 표시.
+    if(!DEV_IDMAP[v.id] && typeof v.place==='string'){ var m=v.place.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/); if(m) return [parseFloat(m[1]),parseFloat(m[2])]; }
+    return null;
+  }
+  var _selK=null, _selL=null;   // 선택 차량 단일 마커(카카오/Leaflet)
+  function caroClearMarkers(){
+    try{ if(_selK){ _selK.setMap(null); _selK=null; } }catch(e){}
+    try{ if(_selL){ _lmap.removeLayer(_selL); _selL=null; } }catch(e){}
+  }
+  function caroMapInit(){
+    if(_mapKind) return;
+    var el=document.getElementById('fleetMap'); if(!el) return;
+    // 1) 카카오 시도
+    try{
+      if(window.kakao && kakao.maps && typeof kakao.maps.load==='function'){
+        kakao.maps.load(function(){
+          try{
+            _kmap=new kakao.maps.Map(el,{center:new kakao.maps.LatLng(37.4563,126.7052), level:6});
+            _mapKind='kakao'; caroMapUpdate();
+            var _n=document.getElementById('fleetMapNote'); if(_n) _n.remove();
+          }catch(e){ caroMapInitLeaflet(el); }
+        });
+        // kakao.maps.load는 비동기 → 잠깐 뒤에도 안 잡히면 폴백
+        setTimeout(function(){ if(!_mapKind) caroMapInitLeaflet(el); }, 2500);
+        return;
+      }
+    }catch(e){}
+    caroMapInitLeaflet(el);
+  }
+  /* ★[12차 검수] 카카오가 실패하면 조용히 OSM 으로 바뀌어 "카카오 지도가 왜 안 나오지?" 를 알 수 없었다.
+     지도 위에 이유를 적어 준다. 지도 파일이 둘 다 막힌 경우도 화면이 죽지 않게 처리. */
+  function caroMapNote(html){
+    var el=document.getElementById('fleetMap'); if(!el) return;
+    var d=document.getElementById('fleetMapNote');
+    if(!d){ d=document.createElement('div'); d.id='fleetMapNote';
+      d.style.cssText='position:absolute;left:10px;bottom:10px;z-index:1000;max-width:min(92%,420px);'
+        +'font-size:11px;line-height:1.5;background:rgba(20,21,24,.94);border:1px solid var(--border,#333);'
+        +'padding:7px 11px;border-radius:9px;color:#9aa0ab;';
+      if(getComputedStyle(el).position==='static') el.style.position='relative';
+      el.appendChild(d); }
+    d.innerHTML=html;
+  }
+  function caroMapInitLeaflet(el){
+    if(_mapKind || !el) return;
+    if(typeof L==='undefined'){
+      _mapKind='none';
+      caroMapNote('<b style="color:#dcc28f">지도를 불러오지 못했습니다</b><br>'
+        +'지도 파일(카카오·Leaflet)이 둘 다 차단됐습니다. 인터넷 연결과 광고 차단 확장을 확인해 주세요.<br>'
+        +'지도 말고 나머지 기능은 정상 동작합니다.');
+      return; }
+    _lmap=L.map(el,{zoomControl:true, attributionControl:false}).setView([37.4563,126.7052],13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(_lmap);
+    _mapKind='leaflet'; caroMapUpdate();
+    caroMapNote('<b style="color:#dcc28f">지금은 일반 지도(OSM)입니다</b><br>'
+      +'카카오 지도가 응답하지 않습니다. 현재 주소 <code style="background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px">'
+      + location.protocol + '//' + (location.hostname||'(파일)') + '</code> 를<br>'
+      +'developers.kakao.com → 내 애플리케이션 → 플랫폼 → Web 에 등록하고 새로고침하세요.');
+  }
+  // 지도는 '선택한 그 차량 한 대'만 표시 → 차량마다 각자 위치, 절대 안 겹침
+  var _lastMapSel=null;
+  function caroMapUpdate(){
+    if(!_mapKind){ caroMapInit(); return; }
+    caroClearMarkers();
+    var v=FLEET.find(function(x){return x.id===selectedId;});
+    var ll=carLatLng(v);
+    var pill=document.getElementById('mapPill');
+    if(!v){ _lastMapSel=null; if(pill) pill.textContent='차량 선택'; return; }
+    if(!ll){ _lastMapSel=selectedId; if(pill) pill.textContent='이 차량 위치 정보 없음'; return; }
+    var live=(typeof v.lat==='number' && typeof v.lng==='number');   // 기기 실시간 좌표 여부
+    var selChanged=(selectedId!==_lastMapSel);
+    _lastMapSel=selectedId;
+    // ★ 실시간 추적: 선택이 바뀌면 그 차량으로 이동+줌, GPS 좌표가 살아있으면 매 갱신마다 따라감(줌 유지)
+    if(_mapKind==='kakao'){
+      var pos=new kakao.maps.LatLng(ll[0],ll[1]);
+      _selK=new kakao.maps.CustomOverlay({position:pos, content:wardHtml(v), yAnchor:1});
+      _selK.setMap(_kmap);
+      try{ if(selChanged){ _kmap.setCenter(pos); _kmap.setLevel(live?3:5); }
+           else if(live){ _kmap.setCenter(pos); } }catch(e){}   // 이동 중이면 계속 중앙 추적
+    } else if(_mapKind==='leaflet'){
+      var icon=L.divIcon({className:'', html:wardHtml(v), iconSize:[0,0]});
+      _selL=L.marker([ll[0],ll[1]],{icon:icon}).addTo(_lmap);
+      try{ if(selChanged){ _lmap.setView([ll[0],ll[1]], live?16:15); }
+           else if(live){ _lmap.panTo([ll[0],ll[1]]); } }catch(e){}
+    }
+    if(pill) pill.textContent = v.name+' · '+(live?(v.devOnline?'🛰 실시간 추적':'최근 위치'):'등록 위치');
+  }
+  function caroMapResize(){
+    try{ if(_mapKind==='kakao'&&_kmap){ _kmap.relayout(); } else if(_mapKind==='leaflet'&&_lmap){ _lmap.invalidateSize(); } }catch(e){}
+    _lastMapSel=null;   // 리사이즈 후엔 선택 차량으로 다시 중앙 정렬
+    caroMapUpdate();
+  }
+
+  // ═══════════ 이벤트 알림 (소리/푸시) — 헤더=마스터, 차량별=종모양 ═══════════
+  var _notif={on:true}, _evPrev={}, _vehMuted={};
+  function bellSvg(muted){
+    return muted
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2a1 1 0 0 1 1 1v.6a6 6 0 0 1 5 5.9V13l1.7 2.6a1 1 0 0 1-.85 1.5H5.15a1 1 0 0 1-.85-1.5L6 13V9.5a6 6 0 0 1 5-5.9V3a1 1 0 0 1 1-1Z"/><path d="M10 19h4a2 2 0 0 1-4 0Z"/></svg>';
+  }
+  window.caroBellToggle=function(id){
+    _vehMuted[id]=!_vehMuted[id];
+    if(window.toast) toast(_vehMuted[id]?'🔕 이 차량 알림 끔':'🔔 이 차량 알림 켬');
+    renderFleet();
+  };
+  window.caroToggleNotif=function(){
+    _notif.on=!_notif.on;
+    var b=document.getElementById('notifBtn'); if(b) b.classList.toggle('on',_notif.on);
+    if(_notif.on){
+      if(window.Notification && Notification.permission==='default'){ try{ Notification.requestPermission(); }catch(e){} }
+      if(window.toast)toast('🔔 전체 알림 켜짐 (충격·과속)');
+    } else { if(window.toast)toast('🔕 전체 알림 꺼짐'); }
+  };
+  function caroBeep(){
+    try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+      _notif.ac=_notif.ac||new AC(); var ac=_notif.ac;
+      var o=ac.createOscillator(), g=ac.createGain();
+      o.type='square'; o.frequency.value=880; g.gain.value=0.06;
+      o.connect(g); g.connect(ac.destination); o.start();
+      o.frequency.setValueAtTime(880,ac.currentTime); o.frequency.setValueAtTime(1320,ac.currentTime+0.12);
+      g.gain.setValueAtTime(0.06,ac.currentTime); g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+0.35);
+      o.stop(ac.currentTime+0.36);
+    }catch(e){}
+  }
+  function caroNotify(title, body){
+    if(!_notif.on) return;
+    caroBeep();
+    if(window.toast) toast('🔴 '+title+' · '+body);
+    try{ if(window.Notification && Notification.permission==='granted'){ new Notification(title,{body:body,tag:'caro-ev'}); } }catch(e){}
+  }
+  // devices 스냅샷마다 충격/과속 '상승엣지'를 감지해 알림 (전 차량 대상)
+  //   첫 로드에선 현재 상태만 기록(_seeded)하고 알림은 울리지 않음 → 접속 시 오탐 방지
+  function caroCheckEvents(){
+    var seeded=_notif.seeded;
+    FLEET.forEach(function(v){
+      var p=_evPrev[v.id]||{};
+      if(seeded && !_vehMuted[v.id]){        // 이 차량 종모양이 꺼져있으면 알림 안 함
+        if(v.impact && !p.impact){ caroNotify('⚠ 충격 감지', v.name+(typeof v.shock==='number'?(' · '+v.shock.toFixed(1)+'g'):'')); }
+        if(v.over && !p.over){ caroNotify('🚨 과속', v.name+(typeof v.speed==='number'?(' · '+Math.round(v.speed)+'km/h'):'')); }
+      }
+      _evPrev[v.id]={impact:!!v.impact, over:!!v.over};
+    });
+    _notif.seeded=true;
+  }
+
+  // 둥근 사각형 헬퍼
+  function rrect(x,y,w,h,r){
+    if(r>w/2)r=w/2; if(r>h/2)r=h/2;
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+  function flabel(n){ return n>=1 ? (n+'F') : ('지하'+(1-n)+'층'); }   // n=층번호(0m=1F)
+  // ── 3D 나선 원통 : 실측 경로(고도+회전)를 원통에 감아 그림 ──
+  function drawChart(v){
+    if(CW===0) resizeChart();
+    var C=chartColors();
+    var dark=document.documentElement.getAttribute('data-theme')==='dark';
+    ctx.clearRect(0,0,CW,CH);
+    function setStat(id,t){ var e=document.getElementById(id); if(e)e.textContent=t; }
+    if(!v || typeof v.alt!=='number'){
+      ctx.fillStyle=C.empty; ctx.font="500 12px 'Noto Sans KR', sans-serif";
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(v?'IoT 기기(기압계) 데이터 수신 대기…':'차량을 선택하세요', CW/2, CH/2);
+      setStat('hsRot','—'); setStat('hsDepth','—'); return;
+    }
+    var alt=v.alt, dispAlt=(typeof v._dispAlt==='number')?v._dispAlt:alt;
+    var hel=v._helix||[];
+    // 표시 고도 범위 = 경로 전체 + 입구(0) 포함, 최소 3층은 보이게
+    var amin=alt, amax=alt;
+    for(var i=0;i<hel.length;i++){ if(hel[i].a<amin)amin=hel[i].a; if(hel[i].a>amax)amax=hel[i].a; }
+    amin=Math.min(amin,0); amax=Math.max(amax,0);
+    if(amax-amin < FLOOR_H*3){ var mid=(amin+amax)/2; amin=mid-FLOOR_H*1.5; amax=mid+FLOOR_H*1.5; }
+    var pad=(amax-amin)*0.12; var lo=amin-pad, hi=amax+pad;
+    // 레이아웃 (위 여백 넉넉 → 제목이 원통에 안 겹침)
+    var topPad=34, botPad=20, H=CH-topPad-botPad;
+    function Y(a){ return topPad + (hi-a)/(hi-lo)*H; }
+    var leftGut=8, rightGut=50;
+    var cx=leftGut+(CW-leftGut-rightGut)/2;
+    var Rx=(CW-leftGut-rightGut)/2-6, Ry=Math.max(9, Rx*0.30);   // 원근(입체)
+    var yTop=topPad, yBot=CH-botPad;
+    // 3D 투영: 각도(방향)·고도 → 화면좌표
+    function ptAt(a,hdeg){ var r=hdeg*Math.PI/180;
+      return { x:cx+Rx*Math.cos(r), y:Y(a)+Ry*Math.sin(r), f:(Math.sin(r)>=0) }; }
+
+    // 옆면 세로선(원통 좌우)
+    ctx.strokeStyle=C.grid; ctx.lineWidth=1; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(cx-Rx,yTop); ctx.lineTo(cx-Rx,yBot); ctx.moveTo(cx+Rx,yTop); ctx.lineTo(cx+Rx,yBot); ctx.stroke();
+    // 층 링(타원) + 라벨(오른쪽)
+    var fS=Math.floor(lo/FLOOR_H), fE=Math.ceil(hi/FLOOR_H);
+    for(var fl=fS; fl<=fE; fl++){
+      var ay=fl*FLOOR_H, y=Y(ay); if(y<yTop-1||y>yBot+1)continue;
+      var ground=(fl===0);
+      ctx.strokeStyle=ground?C.base:C.grid; ctx.lineWidth=ground?1.2:0.8;
+      ctx.setLineDash([]); ctx.beginPath(); ctx.ellipse(cx,y,Rx,Ry,0,0,Math.PI,false); ctx.stroke();       // 앞
+      ctx.setLineDash([2,3]); ctx.beginPath(); ctx.ellipse(cx,y,Rx,Ry,0,Math.PI,Math.PI*2,false); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font="600 9px Saira, sans-serif"; ctx.textBaseline='middle'; ctx.textAlign='left';
+      ctx.fillStyle=ground?C.baseLbl:C.lbl; ctx.fillText(flabel(1+fl), cx+Rx+8, y);
+    }
+    // ▲지상 / ▼지하방향
+    ctx.font="700 9px 'Noto Sans KR',sans-serif"; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+    ctx.fillStyle=C.lbl; ctx.fillText('▲ 지상', 4, yTop+2);
+    ctx.fillStyle=dark?'rgba(150,180,230,.9)':'rgba(70,110,175,.95)'; ctx.fillText('▼ 지하방향', 4, yBot+13);
+
+    // ── 실측 경로(빨간 나선) ──
+    ctx.save(); ctx.beginPath(); ctx.rect(cx-Rx-2,yTop-Ry-2,Rx*2+4,(yBot-yTop)+Ry*2+4); ctx.clip();
+    var RED = dark?'#ff6b52':'#e0492f';
+    if(hel.length>=2){
+      for(var k=1;k<hel.length;k++){
+        var p0=ptAt(hel[k-1].a,hel[k-1].h), p1=ptAt(hel[k].a,hel[k].h);
+        ctx.strokeStyle=RED; ctx.globalAlpha=p1.f?0.95:0.42; ctx.lineWidth=p1.f?2.1:1.4;
+        ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y); ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+    }
+    // 현재 위치 점(부드럽게 보간)
+    var hd=(typeof v._dispHeading==='number')?v._dispHeading:(v.heading||0);
+    var dp=ptAt(dispAlt,hd);
+    ctx.shadowColor=RED; ctx.shadowBlur=10;
+    ctx.beginPath(); ctx.arc(dp.x,dp.y,4.5,0,Math.PI*2); ctx.fillStyle=RED; ctx.fill();
+    ctx.shadowBlur=0; ctx.beginPath(); ctx.arc(dp.x,dp.y,4.5,0,Math.PI*2);
+    ctx.strokeStyle=dark?'#1b1c1f':'#fff'; ctx.lineWidth=1.4; ctx.stroke();
+    ctx.restore();
+
+    // ── 하단 수치 : 누적 회전 / 현재 깊이 ──
+    var cum = (v._cumRot!=null)?v._cumRot:(hel.length?(hel[hel.length-1].c||0):0);
+    setStat('hsRot', Math.round(cum)+'° ('+(cum/360).toFixed(1)+' 바퀴)');
+    setStat('hsDepth', (alt>=0?'+':'')+alt.toFixed(1)+' m ('+(Math.abs(alt)/FLOOR_H).toFixed(1)+' 층)');
+  }
+  // ── 회전(방향) 나침반 : 자이로 heading + 회전방향 ──
+  function drawRotation(v){
+    if(!rctx) return;
+    if(RW===0) resizeRot();
+    var C=chartColors();
+    rctx.clearRect(0,0,RW,RH);
+    if(!v || typeof v.heading!=='number'){
+      rctx.fillStyle=C.empty; rctx.font="500 12px 'Noto Sans KR', sans-serif";
+      rctx.textAlign='center'; rctx.textBaseline='middle';
+      rctx.fillText(v?'자이로 수신 대기…':'차량을 선택하세요', RW/2, RH/2);
+      return;
+    }
+    var cx=RW/2, cy=RH/2+6, R=Math.min(RW-16, RH-30)/2;
+    // 다이얼 원
+    rctx.strokeStyle=C.grid; rctx.lineWidth=1.4;
+    rctx.beginPath(); rctx.arc(cx,cy,R,0,Math.PI*2); rctx.stroke();
+    // 45° 눈금 + 0/90/180/270
+    rctx.font="600 8px Saira, sans-serif"; rctx.fillStyle=C.lbl;
+    rctx.textAlign='center'; rctx.textBaseline='middle';
+    for(var d=0; d<360; d+=45){
+      var a=(d-90)*Math.PI/180;
+      var x1=cx+Math.cos(a)*(R-4), y1=cy+Math.sin(a)*(R-4);
+      var x2=cx+Math.cos(a)*R,     y2=cy+Math.sin(a)*R;
+      rctx.strokeStyle=C.grid; rctx.lineWidth=(d%90===0)?1.6:1;
+      rctx.beginPath(); rctx.moveTo(x1,y1); rctx.lineTo(x2,y2); rctx.stroke();
+      if(d%90===0){ var lx=cx+Math.cos(a)*(R-12), ly=cy+Math.sin(a)*(R-12);
+        rctx.fillText(d+'°', lx, ly); }
+    }
+    // 회전방향 → 바늘 색
+    var yaw=(typeof v.yawRate==='number')?v.yawRate:0;
+    var turning=Math.abs(yaw)>3;
+    var needle = turning ? C.line : C.baseLbl;
+    // 방위 바늘 (부드럽게 보간된 _dispHeading 사용, 0=위쪽)
+    var dh=(typeof v._dispHeading==='number')?v._dispHeading:v.heading;
+    var ha=(dh-90)*Math.PI/180;
+    var nx=cx+Math.cos(ha)*(R-6), ny=cy+Math.sin(ha)*(R-6);
+    rctx.strokeStyle=needle; rctx.lineWidth=2.8; rctx.lineCap='round';
+    rctx.shadowColor=C.glow; rctx.shadowBlur=turning?9:4;
+    rctx.beginPath(); rctx.moveTo(cx,cy); rctx.lineTo(nx,ny); rctx.stroke(); rctx.shadowBlur=0;
+    // 중심 점
+    rctx.beginPath(); rctx.arc(cx,cy,3,0,Math.PI*2); rctx.fillStyle=needle; rctx.fill();
+    // 가운데 각도 + 회전상태 텍스트
+    rctx.fillStyle=C.line; rctx.font="700 15px Saira, sans-serif"; rctx.textBaseline='alphabetic';
+    rctx.fillText(Math.round(v.heading)+'°', cx, RH-6);
+    if(turning){
+      var dir=(yaw>0)?'▶ 우회전':'◀ 좌회전';   // 장착방향 반대면 부호 뒤집기
+      rctx.fillStyle=C.line; rctx.font="700 11px 'Noto Sans KR',sans-serif";
+      rctx.fillText(dir, cx, 14);
+    }
+  }
+  // ── 속도·충격 경고 배지 ──
+  function updateAlert(v){
+    var el=document.getElementById('lvAlert'); if(!el) return;
+    if(!v){ el.innerHTML=''; return; }
+    var html='';
+    if(typeof v.speed==='number'){
+      var sp=Math.round(v.speed);
+      html += v.over ? '<span class="al over">🚨 과속 '+sp+'km/h</span>'
+                     : '<span class="al spd">🚗 '+sp+' km/h</span>';
+    }
+    if(v.impact){ html += '<span class="al shock">⚠ 충격 감지'+(typeof v.shock==='number'?(' '+v.shock.toFixed(1)+'g'):'')+'</span>'; }
+    else if(typeof v.shock==='number' && v.shock>0.3){ html += '<span class="al shock">진동 '+v.shock.toFixed(1)+'g</span>'; }
+    el.innerHTML=html;
+  }
+  // ── pricing (차량별, Firestore 실시간 반영) ──
+  function priceVal(v, keys){ var r=v.raw||{}; for(var i=0;i<keys.length;i++){ var x=num(r[keys[i]]); if(x!=null) return x; } return ''; }
+  function renderPriceFleet(){
+    var body=document.getElementById('priceBody'); if(!body) return;
+    var list=FLEET.slice().sort(function(a,b){ return carNum(a)-carNum(b); });
+    body.innerHTML = list.map(function(v){
+      var hour=priceVal(v,['pricePerHour','price','hourPrice']);
+      var km  =priceVal(v,['kmRate','pricePerKm','kmFee']);
+      var free=priceVal(v,['fuelFreeKm','freeKm']);
+      function pin(p,val){ return '<input class="pin" type="number" min="0" id="'+p+'_'+v.id+'" value="'+val+'" placeholder="0">'; }
+      return '<tr data-id="'+v.id+'">'+
+        '<td><div class="vn"><b>'+esc(v.name)+'</b><small>'+esc(v.plate||v.docId)+'</small></div></td>'+
+        '<td><span class="grade '+(v.grade==='THE BLACK'?'black':'')+'">'+esc(v.grade)+'</span></td>'+
+        '<td>'+pin('ph',hour)+'</td>'+
+        '<td>'+pin('km',km)+'</td>'+
+        '<td>'+pin('fk',free)+'</td>'+
+        '<td><button class="btn sm stbtn" onclick="savePrice(\''+v.id+'\')">저장</button></td>'+
+      '</tr>';
+    }).join('') ||
+      '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px">로그인 후 차량이 여기에 표시됩니다.</td></tr>';
+  }
+  window.savePrice=function(id){
+    var v=FLEET.find(function(x){return x.id===id;}); if(!v) return;
+    var db=window.FB_DB, FN=window.FB_FN;
+    if(!db||!FN){ toast('연결 대기 중'); return; }
+    if(!window.caroNeed('pricing')&&!window.caroCan('cars')) return;
+    /* ★[v108] 요금 칸은 성수기/주말이면 '적용 요금'을 보여주므로(admin-pricing.js), 저장은 원래 기본요금(data-cbase)으로 — 예전엔 할증 요금이 기본요금에 덮어써졌다 */
+    var g=function(p){ var el=document.getElementById(p+'_'+id); if(!el) return 0; var raw=(el.dataset&&el.dataset.cbase!=null&&el.dataset.cbase!=='')?el.dataset.cbase:el.value; return Number(raw)||0; };
+    var data={ pricePerHour:g('ph'), kmRate:g('km'), fuelFreeKm:g('fk') };
+    v.raw=v.raw||{}; v.raw.pricePerHour=data.pricePerHour; v.raw.kmRate=data.kmRate; v.raw.fuelFreeKm=data.fuelFreeKm;
+    FN.setDoc(FN.doc(db, v.col, v.docId), data, { merge:true })
+      .then(function(){ toast(v.name+' 요금 저장 완료 (앱에 반영)'); })
+      .catch(function(e){ toast('저장 실패: 관리자 권한 확인'); console.error(e); });
+  };
+  // ── reservations (Firestore 실시간) ──
+  var resv=[];
+  var resvSort = 'new';
+  window.setResvSort = function(mode){
+    resvSort = mode;
+    document.getElementById('sortNew').classList.toggle('active', mode==='new');
+    document.getElementById('sortOld').classList.toggle('active', mode==='old');
+    renderResv();
+  };
+  function stColor(status){ return stCls(status); }
+  /* ★[24차] 검색·필터 */
+  var resvFilter={q:'',st:'',days:''};
+  window.setResvFilter=function(){ resvFilter={ q:((document.getElementById('resvQ')||{}).value||'').trim().toLowerCase(), st:(document.getElementById('resvSt')||{}).value||'', days:(document.getElementById('resvDays')||{}).value||'' }; renderResv(); };
+  function filteredResv(){
+    var q=resvFilter.q, st=resvFilter.st, days=+resvFilter.days||0, since=days?Date.now()-days*86400000:0;
+    return resv.filter(function(r){
+      if(st && liveStatus(r)!==st) return false;
+      if(since && (r.sMs||r.sortMs||0)<since && (r.eMs||0)<since) return false;
+      if(q){ var hay=[r.no,r.user,r.phone,r.email,r.car,r.carNo].join(' ').toLowerCase(); if(hay.indexOf(q)<0) return false; }
+      return true;
+    });
+  }
+  window.exportResvCsv=function(){
+    if(!window.caroNeed('resv','예약 내보내기는 [예약 관리] 권한이 필요합니다')) return;
+    /* ★[v108.5] 개인정보 보호: 내보내는 목록의 이름·전화·이메일은 가린 값으로, 내보낸 기록은 서버에 남긴다 */
+    var rows=[['예약번호','차량','차량번호','이용자','전화','이메일','기간','상태']].concat(filteredResv().map(function(r){ return [r.no,r.car,r.carNo,caroPii.name(r.user),caroPii.phone(r.phone),caroPii.email(r.email),r.period,liveStatus(r)]; }));
+    var csv='\uFEFF'+rows.map(function(a){ return a.map(function(v){ return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); a.download='caro_reservations_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
+    try{ if(typeof window.FB_CALL==='function') window.FB_CALL('staffAudit',{kind:'export', detail:'예약 목록 CSV (가린 값)', count:rows.length-1}).catch(function(){}); }catch(e){}
+  };
+  function renderResv(){
+    var list = filteredResv().sort(function(a,b){
+      return resvSort==='new' ? (b.sortMs-a.sortMs) : (a.sortMs-b.sortMs);
+    });
+    document.getElementById('resvCount').textContent=(resvFilter.q||resvFilter.st||resvFilter.days?'검색 ':'전체 ')+list.length+'건';
+    document.getElementById('resvBody').innerHTML = list.map(function(r){
+      var sNow=liveStatus(r); var cls=stColor(sNow);
+      var carCell = esc(r.car) + (r.carNo?(' <span style="color:var(--muted)">('+esc(r.carNo)+')</span>'):'');
+      return '<tr><td style="font-family:Saira;color:var(--muted)">'+esc(r.no)+'</td><td>'+carCell+'</td>'+
+        '<td>'+esc(caroPii.name(r.user))+(r.phone?'<div style="font-size:11px;color:var(--muted)">'+caroPii.span('phone',r.phone,{col:'reservations',id:r.no})+'</div>':'')+'</td><td style="color:var(--muted)">'+esc(r.period)+'</td>'+
+        '<td><span class="st '+cls+'"><i></i>'+sNow+'</span></td>'+
+        '<td><button class="btn sm" onclick="if(window.openResManage){openResManage(\''+jsq(r.no)+'\')}else{toast(\'예약 관리 모듈 로딩 중\')}">관리</button></td></tr>';
+    }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px">예약이 없습니다.</td></tr>';
+  }
+  // ── notices / accounts: ★[v108] 시연용 코드 제거 — admin-notices.js · admin-accounts.js 가 Firestore 로 그린다 ──
+  function renderNotice(){}
+  function renderAccts(){}
+  window.addNotice=window.addNotice||function(){ toast('공지 모듈 로딩 중'); };
+  window.delNotice=window.delNotice||function(){};
+  // ── ★[v108] 권한별 화면 노출 ──
+  //   최고관리자·전체권한 = 모든 탭.  단일 권한 = 해당 탭만.  (admin_accounts.perms: control/resv/cars/pricing/notices, 옛 ops = 네 권한 전부)
+  var TAB_PERM={ dash:null, price:['pricing','cars'], resv:['resv'], notice:['notices'], chat:['resv'], debt:['resv'], members:['resv'], inbox:['resv'], black:['cars','pricing'], monthly:['cars','pricing'], set:['__super'] };
+  window.caroPerms = window.caroPerms || { super:false, ready:false };
+  window.caroCan=function(p){ var P=window.caroPerms||{}; if(P.super) return true; if(p==='__super') return false; if(P[p]===true) return true; return p!=='control' && P.ops===true; };
+  window.caroCanAny=function(a){ return !a || a.some(function(p){ return window.caroCan(p); }); };
+  window.caroApplyPerms=function(){
+    if(!(window.caroPerms&&window.caroPerms.ready)) return;
+    var firstOk=null, activeHidden=false;
+    document.querySelectorAll('.tabs .tab').forEach(function(t){
+      var id=t.dataset.tab, ok=window.caroCanAny(TAB_PERM[id]);
+      t.style.display=ok?'':'none';
+      var sec=document.getElementById('tab-'+id); if(sec&&!ok) sec.classList.add('hide');
+      if(ok&&!firstOk) firstOk=t;
+      if(!ok&&t.classList.contains('active')) activeHidden=true;
+    });
+    if(activeHidden&&firstOk) firstOk.click();
+    /* 대시보드 안 권한별 버튼 */
+    var ctrl=document.querySelector('.lv-ctrl'); if(ctrl) ctrl.style.display=window.caroCan('control')?'':'none';
+    document.querySelectorAll('#tab-dash .card-hd .btn.gold').forEach(function(b){ if(/차량 등록/.test(b.textContent)) b.style.display=(window.caroCan('cars')||window.caroCan('pricing'))?'':'none'; });
+    document.querySelectorAll('.stbtn').forEach(function(b){ b.style.display=(window.caroCan('cars')||window.caroCan('pricing'))?'':'none'; });
+    var cpx=document.getElementById('cpx-hdbtn'); if(cpx) cpx.style.display=window.caroCan('pricing')?'':'none';
+    try{ document.dispatchEvent(new CustomEvent('caro-perms')); }catch(e){}
+  };
+  window.caroNeed=function(p,msg){ if(window.caroCan(p)) return true; toast(msg||'이 작업 권한이 없습니다 — 최고관리자에게 요청하세요'); return false; };
+  try{ new MutationObserver(function(){ window.caroApplyPerms(); }).observe(document.querySelector('.tabs'),{childList:true}); }catch(e){}
+  // ── tabs ──
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      if(t.style.display==='none') return;   /* ★[v108] 권한 없는 탭은 열리지 않는다 */
+      document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});
+      t.classList.add('active');
+      ['dash','price','resv','notice','chat','debt','members','set','black','monthly','inbox'].forEach(function(id){
+        var el=document.getElementById('tab-'+id); if(el) el.classList.toggle('hide', id!==t.dataset.tab);
+      });
+      if(t.dataset.tab==='dash'){ resizeChart(); setTimeout(function(){ caroMapResize(); },60); }
+      if(t.dataset.tab==='price') renderPriceFleet();
+      if(t.dataset.tab==='chat' && window.renderSupportStats) window.renderSupportStats();
+      if(t.dataset.tab==='debt' && window.renderDebtAdmin) window.renderDebtAdmin();
+      if(t.dataset.tab==='members' && window.renderMembers) window.renderMembers();
+    });
+  });
+  // ── toast ──
+  var toastT;
+  window.toast=function(msg){ var el=document.getElementById('toast'); el.textContent=msg;
+    el.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(function(){el.classList.remove('show');},2200); };
+  // ── clock ──
+  function tickClock(){ var d=new Date();
+    document.getElementById('clock').textContent =
+      d.toTimeString().slice(0,8); }
+  setInterval(tickClock,1000); tickClock();
+  setInterval(function(){ try{ if(FLEET && FLEET.length){ renderFleet(); renderKPIs(); renderLive(); renderResv(); } }catch(e){} }, 20000);
+  // ── Firestore 실시간 연동 ──
+  function num(x){ return (typeof x==='number' && !isNaN(x))?x:null; }
+  function mapStatus(s){
+    if(!s) return '이용가능'; s=(''+s).toLowerCase();
+    if(s.indexOf('busy')>=0||s.indexOf('use')>=0||s.indexOf('rent')>=0||s.indexOf('이용중')>=0) return '이용중';
+    if(s.indexOf('maint')>=0||s.indexOf('unavail')>=0||s.indexOf('점검')>=0||s.indexOf('off')>=0||s.indexOf('disable')>=0) return '점검';
+    return '이용가능';
+  }
+  function mapCar(col, docId, d, grade){
+    var place = d.place || d.location || d.parkingName ||
+      (num(d.lat)!=null ? (Number(d.lat).toFixed(4)+', '+Number(d.lng||0).toFixed(4)) : '위치 정보 없음');
+    var alt = num(d.altitude); if(alt==null) alt=num(d.alt);
+    return { id:(grade==='THE BLACK'?'bl_':'c_')+docId, col:col, docId:docId, raw:d,
+      name: d.name || d.carName || d.title || '(이름 없음)',
+      plate: d.plate || d.carNumber || d.number || '',
+      grade: grade, status: mapStatus(d.status),
+      battery: num(d.battery), place: place, alt: alt, hist: [] };
+  }
+  function upsert(o){
+    var i=FLEET.findIndex(function(x){return x.id===o.id;});
+    if(i>=0){ o.hist=FLEET[i].hist||[];
+      if(o.alt!=null){ o.hist.push(o.alt); if(o.hist.length>80)o.hist.shift(); }
+      FLEET[i]=o;
+    } else { if(o.alt!=null){ o.hist.push(o.alt); o.hist.push(o.alt); } FLEET.push(o); }
+  }
+  function applyCars(snap, grade){
+    var col=(grade==='THE BLACK')?'bl_cars':'cars', seen={};
+    snap.forEach(function(doc){ var key=(grade==='THE BLACK'?'bl_':'c_')+doc.id;
+      seen[key]=1; upsert(mapCar(col, doc.id, doc.data(), grade)); });
+    FLEET=FLEET.filter(function(v){ return v.grade!==grade || seen[v.id]; });
+    afterData();
+  }
+  // ── IoT devices 컬렉션 병합 (GPS·연료·온라인 상태) ──
+  var DEV_TELE = {};   // FLEET id → 텔레메트리
+  // 기기 → 차량 자동 배정 (기기마다 자기 차량 데이터만, 절대 안 겹침)
+  function devMatchFleetId(dev, devId){
+    // 1) 기기 문서에 carId/carName이 있으면 그걸 최우선 (관리자가 명시 지정한 경우)
+    if(dev.carId!=null){ var a=FLEET.find(function(v){return String(v.docId)===String(dev.carId);}); if(a) return a.id; }
+    if(dev.carName){ var b=FLEET.find(function(v){return (v.name||'')===dev.carName;}); if(b) return b.id; }
+    // 2) 기기ID 번호를 차량 번호에 자동 매칭: CARO-001→0001(코나), CARO-006→0006(아반떼) …
+    //    → 새 차에 기기(예: CARO-002)를 달면 별도 설정 없이 그 차량 관제로 자동 연결
+    var md=String(devId).match(/(\d+)/);
+    if(md){ var n=parseInt(md[1],10);
+      var c=FLEET.find(function(v){
+        var pn=parseInt(String(v.plate||'').replace(/\D/g,''),10);   // 표시번호(플레이트)
+        var dn=parseInt(String(v.docId||'').replace(/\D/g,''),10);   // 문서ID 번호
+        return pn===n || dn===n;
+      });
+      if(c) return c.id;
+    }
+    return null;
+  }
+  function devMergeTelemetry(){
+    Object.keys(DEV_TELE).forEach(function(fid){
+      var t=DEV_TELE[fid], v=FLEET.find(function(x){return x.id===fid;});
+      if(!v) return;
+      if(t.battery!=null) v.battery=t.battery;
+      if(t.place) v.place=t.place;
+      if(t.alt!=null){
+        v.alt=t.alt;
+        /* 높이 그래프(hist): 기기가 새 값 보낼 때마다 히스토리에 누적 */
+        v.hist = v.hist || [];
+        var stamp = t.lastSeen ? t.lastSeen.getTime() : null;
+        if(v.hist.length===0){ v.hist.push(t.alt); v.hist.push(t.alt); }        /* 첫 수신: 점 2개 시드 → 그래프 즉시 그려짐 */
+        else if(stamp===null || stamp!==v._lastAltTs){                          /* 새 리포트일 때만 1점 추가(중복 방지) */
+          v.hist.push(t.alt); if(v.hist.length>80) v.hist.shift();
+        }
+        v._lastAltTs = stamp;
+      }
+      if(t.heading!=null) v.heading=t.heading;
+      if(t.yaw!=null)     v.yawRate=t.yaw;
+      if(t.speed!=null)   v.speed=t.speed;
+      v.over   = !!t.over;
+      if(t.shock!=null)   v.shock=t.shock;
+      v.impact = !!t.impact;
+      if(t.lat!=null)     v.lat=t.lat;
+      if(t.lng!=null)     v.lng=t.lng;
+      if(t.sats!=null)    v.sats=t.sats;
+      if(t.floor!=null)   v.devFloor=t.floor;   // 기기가 보고한 정확한 층(펌웨어 보정 반영)
+      if(t.fw)            v.fw=t.fw;             // 펌웨어 버전
+      v.ota=t.ota||'';                          // OTA 진행 상태
+      if(t.env)           v.env=t.env;
+      v.groundSet = !!t.groundSet;
+      v.moving    = !!t.moving;
+      /* 3D 나선 궤적: 새 리포트마다 (고도, 방향, 누적회전) 한 점 누적 */
+      if(t.alt!=null){
+        var hst=t.lastSeen?t.lastSeen.getTime():null;
+        if(hst===null || hst!==v._lastHelixTs){
+          v._helix=v._helix||[];
+          var nh=(v.heading||0);
+          if(v._lastRawH==null){ v._cumRot=0; }
+          else { var dd=((nh-v._lastRawH)%360); if(dd>180)dd-=360; if(dd<-180)dd+=360; v._cumRot=(v._cumRot||0)+dd; }
+          v._lastRawH=nh;
+          /* ★ 3D 나선엔 '회전이 크거나(≥20°) 고도 변화가 클 때만(≥0.8m)' 기록 — 작은 흔들림은 무시 */
+          var _lp = v._helix.length ? v._helix[v._helix.length-1] : null;
+          var _bigRot = _lp && Math.abs((v._cumRot||0) - _lp.c) >= 20;
+          var _bigAlt = _lp && Math.abs((t.alt||0) - _lp.a) >= 0.8;
+          if(!_lp || _bigRot || _bigAlt){
+            v._helix.push({a:t.alt, h:nh, c:v._cumRot});
+            if(v._helix.length>400) v._helix.shift();
+          }
+          v._lastHelixTs=hst;
+        }
+      }
+      v.devLastSeen=t.lastSeen; v.devOnline=t.online;
+    });
+  }
+  var DEV_IDMAP={};   // 차량 fleetId → 기기 deviceId (차량마다 자기 기기 데이터만 읽도록)
+  var _lastDevSnap=null;   /* ★[v108] 기기가 차량보다 먼저 오면 매칭이 비었다가 다음 보고 때까지 '수신 0대'로 보이던 것 — 차량이 오면 다시 매칭 */
+  function applyDevices(snap){
+    _lastDevSnap=snap;
+    var next={}, idmap={};
+    snap.forEach(function(doc){
+      var d=doc.data()||{}, id=doc.id;
+      var fid=devMatchFleetId(d,id); if(!fid) return;
+      idmap[fid]=id;                          // 이 차량 = 이 기기 (1:1, 절대 안 겹침)
+      var ls=(d.lastSeen&&d.lastSeen.toDate)?d.lastSeen.toDate():(d.lastSeen?new Date(d.lastSeen):null);
+      var fuel=(d.fuel!=null?d.fuel:(d.fuelLevel!=null?d.fuelLevel:(d.battery!=null?d.battery:null)));
+      var loc=(num(d.lat)!=null)?(Number(d.lat).toFixed(4)+', '+Number(d.lng||0).toFixed(4)):null;
+      next[fid]={ battery:(fuel!=null?Math.round(fuel):null), place:loc,
+        lat:num(d.lat), lng:num(d.lng), sats:num(d.sats), floor:num(d.floor),
+        alt:(num(d.altitude)!=null?num(d.altitude):num(d.alt)),
+        heading:num(d.heading), yaw:num(d.yaw),
+        speed:num(d.speed), over:(d.over===true),
+        shock:num(d.shock), impact:(d.impact===true),
+        env:(d.env||''), groundSet:(d.groundSet===true), moving:(d.moving===true),
+        fw:(d.fw||''), ota:(d.ota||''),
+        /* ★[v106] 온라인 판정을 관제(admin-control.html)와 동일하게: 평소 150초, 주차 절전 630초, 저전압 1230초 (예전 60초는 주차 중 정상 차량을 '오프라인'으로 보였다) */
+        lastSeen:ls, online:(function(){ if(!(d.status==='online'&&ls)) return false; var park=(d.park===true), low=(num(d.vbat)>0&&num(d.vbat)<11.6&&!(d.acc===true)); var win=(park?630:(low?1230:150))*1000; return (Date.now()-ls.getTime())<win; })() };
+    });
+    DEV_TELE=next; DEV_IDMAP=idmap;
+    try{ var _cm={}; Object.keys(idmap).forEach(function(fid){ _cm[String(fid)]=idmap[fid]; var v=FLEET.find(function(x){return x.id===fid;}); if(v&&v.docId!=null) _cm[String(v.docId)]=idmap[fid]; }); window.CARO_DEVICE_MAP=_cm; }catch(e){}   /* ★[v108.2] 강제 반납 뒤 문 잠금(admin-force-return)이 쓰는 차량→기기 표 — 예전엔 아무 데서도 안 만들어 잠금 제안이 안 떴다 */
+    devMergeTelemetry();
+    caroCheckEvents();                         // 충격·과속 상승엣지 → 알림
+    renderKPIs(); renderFleet(); renderLive();
+    caroMapUpdate();                           // 지도 마커 갱신
+    syncLogsToSelection();                     // 선택 차량의 기기 기록 구독(바뀌었으면 재구독)
+    console.log('[CARO 관제] 📡 devices 병합:', Object.keys(DEV_TELE).length, '대');
+    // ★ 화면 상단 배지에 실시간 수신상태 표시(콘솔 없이도 데이터 수신 여부 즉시 확인)
+    try{ var sv=document.getElementById('caroSyncVer'); if(sv){
+      var n=Object.keys(DEV_TELE).length, tm=new Date().toLocaleTimeString('ko-KR',{hour12:false});
+      if(n>0){ sv.textContent='SYNC-v40 · 기기'+n+'대 수신 '+tm; sv.style.color='#7bb89a'; }
+      else   { sv.textContent='SYNC-v40 · 기기수신 0대(차량매칭 확인) '+tm; sv.style.color='#d57a68'; }
+    } }catch(e){}
+  }
+  function devRecentCell(v){
+    if(v.devOnline) return '<span style="color:#7bb89a;font-weight:700;">● 실시간</span>';
+    if(v.devLastSeen){ var m=Math.floor((Date.now()-v.devLastSeen.getTime())/60000);
+      return m<1?'방금':(m<60?(m+'분 전'):(Math.floor(m/60)+'시간 전')); }
+    return '방금';
+  }
+  function fmtTs(t){ try{ var d=t&&t.toDate?t.toDate():(t?new Date(t):null);
+    return d?((d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)):''; }catch(e){return '';} }
+  function carName(d){
+    if(typeof d.carName==='string') return d.carName;
+    if(typeof d.carTitle==='string') return d.carTitle;
+    var c=d.car;
+    if(typeof c==='string') return c;
+    if(c && typeof c==='object') return c.name||c.carName||c.title||c.model||'-';
+    return d.name || '-';
+  }
+  function toMs(t){ try{ if(!t) return 0; if(t.toDate) return t.toDate().getTime();
+    if(typeof t==='number') return t; var d=new Date(t); return isNaN(d.getTime())?0:d.getTime(); }catch(e){return 0;} }
+  function fixedStatus(d){
+    if(d.cancelled) return '취소';
+    if(d.returned) return '반납완료';
+    var raw=(''+(d.status||'')).toLowerCase();
+    if(raw.indexOf('취소')>=0||raw.indexOf('cancel')>=0) return '취소';
+    if(raw.indexOf('반납')>=0||raw.indexOf('returned')>=0||raw.indexOf('complete')>=0) return '반납완료';
+    if(raw.indexOf('사고')>=0||raw.indexOf('고장')>=0||raw.indexOf('accident')>=0||raw.indexOf('break')>=0||raw.indexOf('repair')>=0||raw.indexOf('점검')>=0) return '사고·고장';
+    return '';
+  }
+  function timeStatus(sMs, eMs){
+    var now=Date.now();
+    if(eMs && now>eMs) return '반납지연';   /* ★[23차] 반납 처리 전엔 며칠이 지나도 '반납지연'(예전엔 2일 뒤 저절로 '반납완료'로 보여 미반납 차량이 숨었다) */
+    if(sMs && eMs && now>=sMs && now<=eMs) return '대여중';
+    return '예약확정';
+  }
+  function liveStatus(r){ return r.fixed || timeStatus(r.sMs, r.eMs); }
+  function applyResv(snap){
+    resv=[];
+    snap.forEach(function(doc){ var d=doc.data();
+      var sMs=toMs(d.startAt||d.startTime||d.start), eMs=toMs(d.endAt||d.endTime||d.end);
+      var s=fmtTs(d.startAt||d.startTime||d.start), e=fmtTs(d.endAt||d.endTime||d.end);
+      var cid = (d.car && typeof d.car==='object' && d.car.id!=null) ? d.car.id
+              : (d.carId!=null ? d.carId : (d.carNo!=null ? d.carNo : ''));
+      var carNoStr = (cid!==''&&cid!=null) ? ('000'+(''+cid).replace(/\D/g,'')).slice(-4) : '';
+      var fx = fixedStatus(d);
+      resv.push({ no:doc.id, car:carName(d), carNo:carNoStr, fixed:fx,
+        sMs:sMs, eMs:eMs,
+        user:d.userName||d.name||(d.userEmail?(''+d.userEmail).split('@')[0]:(d.uid?(''+d.uid).slice(0,6)+'…':'-')),
+        phone:(d.userPhone||d.phone||d.tel||d.userTel||''),   /* ★ 대여자 전화번호(예약 문서에 저장된 값) */
+        email:(d.userEmail||d.email||''),
+        period:(d.period||(s+(e?(' ~ '+e):'')))||'-',
+        status:(fx||timeStatus(sMs,eMs)), sortMs:(sMs||toMs(d.createdAt)||0) }); });
+    renderResv(); renderKPIs(); renderFleet(); renderLive();
+  }
+  function setConn(ok){ var el=document.querySelector('.conn'); if(!el) return;
+    var c=ok?'#7bb89a':'#e0a86c';
+    el.innerHTML='<span class="dot" style="background:'+c+';box-shadow:0 0 8px '+c+'"></span>'+(ok?'Firestore 실시간':'연결 대기'); }
+  var _devReplayed=false;
+  function afterData(){
+    if(!selectedId || !FLEET.find(function(x){return x.id===selectedId;}))
+      selectedId = FLEET.length?FLEET[0].id:null;
+    if(_lastDevSnap && !_devReplayed && FLEET.length){ _devReplayed=true; try{ applyDevices(_lastDevSnap); }catch(e){} }
+    devMergeTelemetry();   /* cars 갱신 후에도 기기 텔레메트리 유지 */
+    renderKPIs(); renderFleet(); renderLive();
+    if(typeof syncLogsToSelection==='function') syncLogsToSelection();
+  }
+  function startFirestore(tries){
+    tries=tries||0; var db=window.FB_DB, FN=window.FB_FN;
+    if(!window.FB_READY || !db || !FN){
+      if(tries>300){ setConn(false); console.warn('[CARO 관제] Firebase 미연결 — firebase-config.js 확인 필요'); return; }
+      return setTimeout(function(){ startFirestore(tries+1); }, 200);
+    }
+    try{
+      FN.onSnapshot(FN.collection(db,'cars'),         function(s){ applyCars(s,'일반'); },     function(e){ console.warn('cars',e); });
+      FN.onSnapshot(FN.collection(db,'bl_cars'),      function(s){ applyCars(s,'THE BLACK'); }, function(e){ console.warn('bl_cars',e); });
+      /* ★[v108] 규칙상 읽을 수 있는 계정만 구독 (예약: 예약/관제 권한, 기기: 예약/차량/관제 권한) — 권한 없는 직원의 거부 오류 반복 방지 */
+      if(window.caroCan('resv')||window.caroCan('control'))
+        FN.onSnapshot(FN.collection(db,'reservations'), function(s){ applyResv(s); },             function(e){ console.warn('resv',e); });
+      if(window.caroCan('resv')||window.caroCan('cars')||window.caroCan('control'))
+        FN.onSnapshot(FN.collection(db,'devices'),      function(s){ applyDevices(s); },          function(e){ console.warn('devices',e); });
+      setConn(true);
+      console.log('[CARO 관제] ✅ Firestore 실시간 연결됨');
+    }catch(e){ setConn(false); console.error('[CARO 관제] 연결 오류', e); }
+  }
+  // ── 데이터 수집(기록): devices/CARO-001/events + telemetry 구독 ──
+  var LOG_ROWS=[];            // 현재 선택 차량의 기록만
+  var _logDev=null;           // 지금 구독중인 deviceId
+  var _logUnsubs=[];          // 구독 해제 함수들
+  function floorCode(fl){ return (fl>=1)?(fl+'F'):('B'+(1-fl)); }
+  function logTs(t){ try{ var d=t&&t.toDate?t.toDate():(t?new Date(t):null); if(!d)return '';
+    return (d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2); }catch(e){return '';} }
+  function evLabel(e){ return e==='impact'?'⚠ 충격':(e==='overspeed'?'🚨 과속':(e==='floor'?'🔼 층변화':'· 주기')); }
+  // 일자 키/라벨 (로컬 날짜 기준)
+  function dayKey(ms){ if(!ms) return '0000-00-00'; var d=new Date(ms);
+    return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+  function dayLabel(k){ var p=k.split('-'); return p.length===3?(p[0]+'년 '+(+p[1])+'월 '+(+p[2])+'일'):k; }
+  function logDates(){ var set={}; LOG_ROWS.forEach(function(r){ set[dayKey(r._ms)]=1; });
+    return Object.keys(set).sort(function(a,z){return z<a?-1:(z>a?1:0);}); }   // 최신순
+  function selectedLogDate(){ var s=document.getElementById('logDate'); return s?s.value:'ALL'; }
+  function fillDateSelect(){
+    var s=document.getElementById('logDate'); if(!s) return;
+    var cur=s.value, dates=logDates();
+    var html='<option value="ALL">전체 날짜 ('+LOG_ROWS.length+'건)</option>';
+    dates.forEach(function(k){ var n=LOG_ROWS.filter(function(r){return dayKey(r._ms)===k;}).length;
+      html+='<option value="'+k+'">'+dayLabel(k)+' ('+n+'건)</option>'; });
+    s.innerHTML=html;
+    if(cur && (cur==='ALL'||dates.indexOf(cur)>=0)) s.value=cur;   // 선택 유지
+  }
+  function renderLogs(msg){
+    var b=document.getElementById('logBody'); if(!b) return;
+    fillDateSelect();
+    var all=LOG_ROWS.slice().sort(function(a,z){return z._ms-a._ms;});
+    var cnt=document.getElementById('logCount'); if(cnt) cnt.textContent=all.length+'건';
+    var sel=selectedLogDate();
+    var rows=(sel==='ALL')?all:all.filter(function(r){return dayKey(r._ms)===sel;});
+    rows=rows.slice(0,300);
+    if(!rows.length){ b.innerHTML='<tr><td colspan="4" class="lv-log-empty">'+(msg||'기록 수신 대기…')+'</td></tr>'; return; }
+    var out='', curDay=null;
+    rows.forEach(function(r){
+      var k=dayKey(r._ms);
+      if(sel==='ALL' && k!==curDay){ curDay=k; out+='<tr class="daysep"><td colspan="4">'+dayLabel(k)+'</td></tr>'; }
+      var sp=(typeof r.speed==='number')?(Math.round(r.speed)+' km/h'):'—';
+      var fl=(r.floor!=null)?floorCode(r.floor):'—';
+      var warn=(r.event==='impact'||r.event==='overspeed');
+      out+='<tr'+(warn?' class="warn"':'')+'><td class="t">'+logTs(r.ts)+'</td>'+
+        '<td>'+evLabel(r.event)+'</td><td>'+fl+'</td><td>'+sp+'</td></tr>';
+    });
+    b.innerHTML=out;
+  }
+  function stopLogs(){ _logUnsubs.forEach(function(u){ try{ u&&u(); }catch(e){} }); _logUnsubs=[]; }
+  // 선택한 차량의 기기 기록만 구독 (차량 바뀌면 이전 것 해제 → 절대 안 겹침)
+  function syncLogsToSelection(){
+    var v=FLEET.find(function(x){return x.id===selectedId;});
+    var dev = v ? (DEV_IDMAP[v.id]||null) : null;
+    var carEl=document.getElementById('logCar'); if(carEl) carEl.textContent = v?('· '+v.name):'';
+    var ctrlEl=document.getElementById('ctrlCar'); if(ctrlEl) ctrlEl.textContent = v?('· '+v.name+(dev?'':' (기기미연결)')):'';
+    if(dev===_logDev) return;                 // 이미 그 차량 구독중 → 유지
+    stopLogs(); LOG_ROWS=[]; _logDev=dev;
+    if(!dev){ renderLogs(v?'이 차량은 IoT 기기 미등록':'차량을 선택하세요'); return; }
+    renderLogs('기록 불러오는 중…');
+    var db=window.FB_DB, FN=window.FB_FN; if(!db||!FN||!FN.query) return;
+    ['events','telemetry'].forEach(function(sub){
+      try{
+        var q=FN.query(FN.collection(db,'devices',dev,sub), FN.orderBy('ts','desc'), FN.limit(200));
+        var un=FN.onSnapshot(q, function(snap){
+          if(dev!==_logDev) return;           // 그새 차량 바뀌었으면 무시(안 겹치게)
+          LOG_ROWS=LOG_ROWS.filter(function(r){return r._sub!==sub;});
+          snap.forEach(function(doc){ var d=doc.data()||{};
+            var ms=(d.ts&&d.ts.toDate)?d.ts.toDate().getTime():0;
+            LOG_ROWS.push({_sub:sub,_id:doc.id,_ms:ms,ts:d.ts,
+              event:(d.event||''), floor:(d.floor!=null?Number(d.floor):null),
+              alt:num(d.alt), heading:num(d.heading), shock:num(d.shock),
+              lat:num(d.lat), lng:num(d.lng), speed:num(d.speed)});
+          });
+          renderLogs();
+        }, function(e){ console.warn('logs '+sub, e); });
+        _logUnsubs.push(un);
+      }catch(e){ console.warn('syncLogs '+sub, e); }
+    });
+  }
+  // 한 날짜 rows → CSV 문자열
+  function rowsToCsv(rows){
+    var head=['시각','종류','층','고도(m)','방향(deg)','속도(km/h)','충격(g)','위도','경도'];
+    var lines=[head.join(',')];
+    rows.forEach(function(r){
+      var fl=(r.floor!=null)?floorCode(r.floor):'';
+      lines.push([logTs(r.ts), (r.event||'주기'), fl,
+        (r.alt!=null?r.alt:''), (r.heading!=null?Math.round(r.heading):''),
+        (r.speed!=null?Math.round(r.speed):''), (r.shock!=null?r.shock:''),
+        (r.lat!=null?r.lat:''), (r.lng!=null?r.lng:'')].join(','));
+    });
+    return '﻿'+lines.join('\n');
+  }
+  function downloadCsv(csv, fname){
+    var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+    var url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download=fname; document.body.appendChild(a); a.click();
+    document.body.removeChild(a); setTimeout(function(){URL.revokeObjectURL(url);},1500);
+  }
+  // 선택한 날짜만 CSV (전체 날짜면 전체)
+  // ── 원격 제어 : 선택 차량의 기기로 명령 전송 (앱 sendDeviceCommand와 동일 포맷) ──
+  // 공통 기기 명령 전송 (unlock/lock/hazard/setfloor/resetfloor 모두 동일 포맷)
+  function sendDeviceCmd(type, extra, label){
+    var v=FLEET.find(function(x){return x.id===selectedId;});
+    if(!v){ if(window.toast)toast('차량을 먼저 선택하세요'); return; }
+    var dev=DEV_IDMAP[v.id];
+    if(!dev){ if(window.toast)toast('이 차량은 IoT 기기 미연결'); return; }
+    var db=window.FB_DB, FN=window.FB_FN;
+    if(!db||!FN||!FN.setDoc){ if(window.toast)toast('Firebase 연결 대기'); return; }
+    if(!window.caroNeed('control','차량 원격 제어는 [실시간 관제] 권한이 있어야 합니다')) return;
+    caroConfirm(v.name+' — 「'+label+'」 명령을 지금 보낼까요?').then(function(ok){ if(!ok) return;
+    var cmdId='cmd_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    var _me=(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.email)||'admin';   /* ★[v106] 실제 보낸 직원 */
+    var payload={ type:type, status:'pending', issuedBy:_me, by:_me,
+      issuedByEmail:_me,
+      issuedAt:FN.serverTimestamp(), timestamp:Date.now() };
+    if(extra) Object.keys(extra).forEach(function(k){ payload[k]=extra[k]; });
+    /* ★[v108] 명령은 서버 함수(staffCommand)만 만든다. 규칙이 브라우저 직접 쓰기를 막으므로 예전 '직접 쓰기' 폴백은 항상 실패했다 → 제거 */
+    var _queued=(typeof window.FB_CALL==='function')
+      ? window.FB_CALL('staffCommand', Object.assign({}, extra||{}, {deviceId:dev, type:type})).then(function(r){ return r.cmdId; })
+      : Promise.reject({ code:'unavailable', message:'서버 함수 연결이 준비되지 않았습니다 (firebase-config.js)' });
+    _queued.then(function(cmdId){
+      if(window.toast)toast('📡 '+label+' 전송됨 · '+v.name);
+      var ref=FN.doc(db,'devices',dev,'commands',cmdId), un=null;
+      /* ★[v9.8 11차 검수] ① 30초는 짧다 — 단말이 주차 절전 중이면 최악 80초(확인 60 + 낮잠 20)에 실행된다.
+            예전엔 30초에 조용히 구독만 끊어서, 그 뒤 성공해도 관제 화면엔 **아무 말도 안 떴다**.
+         ② 실패 사유(d.error)를 안 보여 줘서 '주행 중이라 거부' 인지 '통신 두절' 인지 구분할 수 없었다. */
+      var to=null;
+      un=FN.onSnapshot(ref,function(s){ if(!s.exists())return; var d=s.data()||{};
+        if(d.status==='acked'){ if(window.toast)toast('📨 기기가 '+label+' 명령을 받았습니다'); clearTimeout(to); to=setTimeout(function(){ if(un)un(); if(window.toast)toast('⏱ '+label+' — 기기가 받았지만 60초 안에 완료 보고가 없습니다'); },60000); return; }
+        if(d.status==='done'){ if(window.toast)toast('✅ '+label+' 완료'); if(un)un(); clearTimeout(to); return; }
+        if(d.status==='failed'){
+          var e=String(d.error||'');
+          var why = /expired/.test(e)                ? '명령이 늦게 도착해 실행하지 않음'
+                  : /acc on, or acc off/.test(e)     ? '시동이 켜져 있거나 끈 지 60초 미만 (안전)'
+                  : /gps shows vehicle moving/.test(e)? '차가 움직이는 중 (안전)'
+                  : /cannot confirm stopped/.test(e) ? '정차를 확인할 수 없음 (위성·자이로 무응답)'
+                  : /hazard state unknown/.test(e)   ? '기기가 비상등 상태를 모름 — 눈으로 확인 후 재시도'
+                  : /sensor not ready/.test(e)       ? '기압계 준비 중 — 1~2분 뒤 재시도'
+                  : /out of range/.test(e)           ? '값이 허용 범위를 벗어남'
+                  : /device reset during/.test(e)    ? '실행 중 기기 재시작됨'
+                  : (e||'사유 없음');
+          if(window.toast)toast('❌ '+label+' 실패: '+why); if(un)un(); clearTimeout(to); } });
+      to=setTimeout(function(){ if(un)un();
+        if(window.toast)toast('⏱ '+label+' — 100초 동안 응답 없음 (주차 절전 중이면 80초까지는 정상)'); },100000);
+    }).catch(function(e){ if(window.toast)toast(/permission-denied|failed-precondition/.test((e&&e.code)||'') ? ('⛔ 전송 거부: '+(e.message||e.code)) : ('⚠ 전송 실패: '+(e.code||e.message))); });
+    });
+  }
+  window.caroAdminCmd=function(type){
+    var label = (type==='unlock')?'문 열기':((type==='lock')?'문 잠그기':'비상등');
+    sendDeviceCmd(type, null, label);
+  };
+  // 층 보정: 지금 이 차가 있는 실제 층(value)을 기기에 알려 그 지점 기준으로 재보정
+  window.caroSetFloor=function(val){
+    var disp = (/^b/i.test(val)) ? ('지하'+val.slice(1)+'층') : (val+'층');
+    sendDeviceCmd('setfloor', {value:String(val)}, '층 보정 → '+disp);
+  };
+  // 기준 초기화: 기기가 다시 GPS로 지상 기준을 자동 학습하도록
+  window.caroResetFloor=function(){
+    sendDeviceCmd('resetfloor', null, '층 기준 초기화(GPS 재학습)');
+  };
+  // 펌웨어 원격 업데이트: Firebase Storage에 올린 .bin 주소를 기기에 보내 LTE로 자가 업데이트
+  var _lastFwUrl='';
+  window.caroUpdateFw=function(){ if(window.toast) toast('원격 펌웨어 갱신은 정책상 막혀 있습니다 — 펌웨어는 USB 로만 넣습니다'); };   /* ★[v106/108] */
+  window.exportLogCsv=function(){
+    var all=LOG_ROWS.slice().sort(function(a,z){return z._ms-a._ms;});
+    if(!all.length){ if(window.toast)toast('내보낼 기록이 없습니다'); return; }
+    var sel=selectedLogDate();
+    var rows=(sel==='ALL')?all:all.filter(function(r){return dayKey(r._ms)===sel;});
+    if(!rows.length){ if(window.toast)toast('그 날짜엔 기록이 없습니다'); return; }
+    var tag=(sel==='ALL')?'전체':sel;
+    downloadCsv(rowsToCsv(rows), (_logDev||'CARO')+'_'+tag+'.csv');
+    if(window.toast) toast('CSV '+rows.length+'건 저장 ('+tag+')');
+  };
+  // 일자별로 각각 파일 생성(날짜마다 1개씩)
+  window.exportAllDaysCsv=function(){
+    var dates=logDates();
+    if(!dates.length){ if(window.toast)toast('내보낼 기록이 없습니다'); return; }
+    dates.forEach(function(k,i){
+      var rows=LOG_ROWS.filter(function(r){return dayKey(r._ms)===k;}).sort(function(a,z){return z._ms-a._ms;});
+      setTimeout(function(){ downloadCsv(rowsToCsv(rows), (_logDev||'CARO')+'_'+k+'.csv'); }, i*350);  // 순차 저장
+    });
+    if(window.toast) toast('일자별 '+dates.length+'개 파일 저장');
+  };
+  // 각도 최단경로 차이(-180~180)
+  function angDiff(target, cur){ var d=(target-cur)%360; if(d>180)d-=360; if(d<-180)d+=360; return d; }
+  var _liveKey=null;   // 데이터가 실제로 바뀌었을 때만 무거운 그래프 재렌더
+  function liveTextUpdate(sv){
+    if(typeof sv.alt!=='number'){
+      document.getElementById('lvFloor').textContent='—';
+      document.getElementById('lvAlt').textContent='기기 미연결';
+      document.getElementById('lvMove').textContent='—';
+    } else {
+      var f=floorView(sv)||floorOf(sv.alt);
+      document.getElementById('lvFloor').textContent = sv.status==='점검'?'—':(f.code + (sv.env?(' · '+sv.env):''));
+      document.getElementById('lvAlt').textContent = (sv.alt>=0?'+':'')+sv.alt.toFixed(1)+'m';
+      // 상태: 실시간 주행/정지 (기기 moving 플래그 + 속도)
+      var spd=(typeof sv.speed==='number')?Math.round(sv.speed):null;
+      document.getElementById('lvMove').textContent = sv.status==='점검'?'점검중'
+        :(sv.moving?('주행중'+(spd!=null?(' '+spd+'km/h'):'')):'정지');
+      document.getElementById('lvLoc').textContent = (sv.place||'—')+'  ·  '+f.ko;
+    }
+  }
+  function animate(){
+    var sv=FLEET.find(function(x){return x.id===selectedId;});
+    if(sv && !document.getElementById('tab-dash').classList.contains('hide')){
+      // (1) 데이터 변경 감지 → 바뀐 경우에만 무거운 높이그래프/텍스트/경고 재렌더 (렉 방지)
+      var lastAlt=(sv.hist&&sv.hist.length)?sv.hist[sv.hist.length-1]:sv.alt;
+      var key=[sv.hist?sv.hist.length:0,lastAlt,sv.alt,sv.devFloor,sv.env,sv.status,sv.battery,sv.place,
+               sv.lat,sv.lng,sv.moving,sv.speed,sv.over,sv.shock,sv.impact,sv.heading].join('|');
+      if(key!==_liveKey){ _liveKey=key; liveTextUpdate(sv); drawChart(sv); updateAlert(sv); }
+      // (2a) 원기둥 속 차 높이도 목표값으로 부드럽게 보간 → 지하/지상 이동이 스르륵
+      if(typeof sv.alt==='number'){
+        if(typeof sv._dispAlt!=='number') sv._dispAlt=sv.alt;
+        var da=sv.alt - sv._dispAlt;
+        if(Math.abs(da)>0.02){ sv._dispAlt += da*0.15; drawChart(sv); }
+      }
+      // (2b) 방향(heading)도 목표각으로 부드럽게 보간 → 나선 위 점이 매끄럽게 회전
+      if(typeof sv.heading==='number'){
+        if(typeof sv._dispHeading!=='number') sv._dispHeading=sv.heading;
+        var diff=angDiff(sv.heading, sv._dispHeading);
+        if(Math.abs(diff)>0.25){
+          sv._dispHeading += diff*0.20;                 // easing (0.20 = 부드럽게)
+          if(sv._dispHeading>=360)sv._dispHeading-=360; if(sv._dispHeading<0)sv._dispHeading+=360;
+          drawChart(sv);                                // 보간 중 3D 나선 재렌더(점 이동)
+        }
+      }
+    }
+    requestAnimationFrame(animate);
+  }
+  // ── 관리자 로그인 게이트 ──
+  var ADMIN_EMAIL = 'caro.mobility.official@gmail.com';
+  var fsStarted = false;
+  function startOnce(){ if(fsStarted) return; fsStarted = true; startFirestore(); }
+  function showGate(msg){ var g=document.getElementById('loginGate'); if(g) g.style.display='flex'; var b=document.getElementById('lg-btn'); if(b) b.textContent='로그인';
+    var e=document.getElementById('lg-err'); if(e) e.textContent = msg||''; }
+  function hideGate(){ var g=document.getElementById('loginGate'); if(g) g.style.display='none'; }
+  function doLogin(){
+    var A=window.FB_AUTH, FN=window.FB_FN;
+    var em=document.getElementById('lg-email').value.trim();
+    var pw=document.getElementById('lg-pw').value;
+    if(em.toUpperCase()==='CAROMOBILITY') em=ADMIN_EMAIL;   /* ★[14차] 실시간 관제·고객앱과 같은 최고관리자 별명 — 예전엔 운영 관리 로그인만 이걸 몰라 '로그인 실패' 였다 */
+    if(!em||!pw){ document.getElementById('lg-err').textContent='아이디와 비밀번호를 입력하세요'; return; }
+    document.getElementById('lg-btn').textContent='로그인 중…';
+    try{ if(window.caroKiosk) caroKiosk.goFull(); }catch(e){}   /* ★[v108.5] 로그인하면 전체화면 */
+    FN.signInWithEmailAndPassword(A, em, pw)
+      .then(function(){ })
+      .catch(function(e){
+        document.getElementById('lg-btn').textContent='로그인';
+        var m=(e&&e.code)||'';
+        document.getElementById('lg-err').textContent =
+          (m.indexOf('wrong-password')>=0||m.indexOf('invalid-cred')>=0)?'비밀번호가 올바르지 않습니다':
+          (m.indexOf('user-not-found')>=0)?'존재하지 않는 계정입니다 (Firebase 인증에 추가 필요)':
+          (m.indexOf('too-many-requests')>=0)?'시도가 너무 잦습니다 — 잠시 후 다시':
+          (m.indexOf('network-request-failed')>=0)?'네트워크 오류 — 인터넷 연결을 확인하세요':
+          (m.indexOf('mfa-cancelled')>=0)?'2단계 인증을 취소했습니다':
+          (m.indexOf('mfa-unsupported')>=0)?'2단계 인증 방식을 처리하지 못했습니다 — 최고관리자에게 문의':
+          '로그인 실패: 아이디/비밀번호를 확인하세요';
+      });
+  }
+  function waitAuth(tries){
+    tries=tries||0; var A=window.FB_AUTH, FN=window.FB_FN;
+    if(!window.FB_READY || !A || !FN){
+      if(tries>300){ showGate('Firebase 미연결 — firebase-config.js 확인'); return; }
+      return setTimeout(function(){ waitAuth(tries+1); }, 200);
+    }
+    FN.onAuthStateChanged(A, function(u){
+      if(u && u.email === ADMIN_EMAIL){                    /* 최고관리자: 무조건 통과 */
+        window.caroPerms={ super:true, ready:true, control:true, resv:true, cars:true, pricing:true, notices:true, ops:true };
+        hideGate(); document.getElementById('adminEmail').textContent=u.email; startOnce(); window.caroApplyPerms();
+      } else if(u){
+        /* ★ 운영팀 계정도 입장: 운영 관련 권한(요금/예약/공지/차량) 중 하나라도 있으면 허용.
+           (탭별 세부 접근은 페이지 내부 caroCan 권한이 각각 제어) */
+        FN.getDoc(FN.doc(window.FB_DB,'admin_accounts',String(u.email).toLowerCase())).then(function(s){
+          var ex=s&&(typeof s.exists==='function'?s.exists():s.exists);
+          var d=ex?(s.data()||{}):{}; var pm=(ex&&d.active!==false&&d.perms)?d.perms:{};
+          if(pm.ops||pm.cars||pm.pricing||pm.notices||pm.resv){
+            window.caroPerms=Object.assign({ super:false, ready:true }, pm);   /* ★[v108] 이 계정의 권한 → 탭·버튼 노출 */
+            hideGate(); document.getElementById('adminEmail').textContent=u.email+(d.name?(' · '+d.name):''); startOnce(); window.caroApplyPerms();
+          } else {
+            /* iframe(관제센터)에선 로그아웃 금지(공유 세션이라 부모까지 로그아웃됨). 부모가 이미 접근제어함. */
+            if(!window.__CARO_INFRAME){ FN.signOut(A); showGate(pm.control===true
+              ? '이 계정은 실시간 관제 전용입니다 — 운영 관리 권한이 없습니다. 실시간 관제 화면(admin-control.html)에서 로그인하세요'
+              : '운영 관리 권한이 없습니다 — 최고관리자에게 권한을 요청하세요'); }
+          }
+        }).catch(function(){ if(!window.__CARO_INFRAME){ FN.signOut(A); showGate('권한 확인 실패 — 다시 시도하세요'); } });
+      } else { if(!window.__CARO_INFRAME){ var g=document.getElementById('loginGate'); if(g) g.style.display='flex'; var b=document.getElementById('lg-btn'); if(b) b.textContent='로그인'; } }   /* iframe(관제센터)에선 로그인창 안 띄우고 공유 세션 복원을 기다림. ★[v108.1] 권한 거부 직후의 안내문을 지우지 않는다 */
+    });
+    document.getElementById('lg-btn').addEventListener('click', doLogin);
+    document.getElementById('lg-pw').addEventListener('keydown', function(e){ if(e.key==='Enter') doLogin(); });
+    /* ★[14차] 관리자 '로그아웃'(예전 이름 '나가기') — 고객앱으로 보내지 않고 진짜 로그아웃한다(관제 단독 운영).
+       관제센터 안(iframe)에서 누르면 부모(관제)가 로그아웃을 처리한다. */
+    document.getElementById('logoutBtn').addEventListener('click', function(){
+      try{ if(window.__CARO_INFRAME){ window.parent.postMessage('caro-admin-exit', (location.origin&&location.origin!=='null')?location.origin:'*'); return; } }catch(e){}
+      caroConfirm('로그아웃하고 관제 프로그램을 종료할까요?',{ok:'로그아웃 · 종료'}).then(function(ok){ if(!ok) return;
+        if(window.caroKiosk){ caroKiosk.exit(); return; }   /* ★[v108.5] 로그아웃 = 프로그램 종료 */
+        var done=function(){ location.reload(); };
+        try{ Promise.resolve(FN.signOut(A)).then(done, done); }catch(e){ done(); }
+      });
+    });
+  }
+  // ── init ──
+  renderKPIs(); renderFleet(); resizeChart(); renderLive();
+  renderPriceFleet(); renderResv(); renderNotice(); renderAccts();
+  setConn(false);
+  waitAuth();
+  requestAnimationFrame(animate);
+})();
+
+</script>
+<script src="caro-config.js?v=3"></script>   <!-- ★[23차] 거점·설정 공용 -->
+<script src="admin-realtime.js?v=1"></script>
+<script src="admin-manage.js?v=3"></script>
+<script src="admin-notices.js?v=3"></script>
+<script src="admin-settings.js?v=1"></script>
+<script src="admin-accounts.js?v=6"></script>
+<script src="admin-black.js?v=1"></script>
+<script src="admin-cars.js?v=1"></script>
+<script src="admin-monthly.js?v=8"></script>
+<script src="admin-support-stats.js?v=3"></script>
+<script src="admin-inbox.js?v=2"></script>
+<script src="admin-reports.js?v=2"></script>
+<script src="admin-force-return.js?v=2"></script>
+<script src="admin-debt.js?v=3"></script>
+<script src="admin-members.js?v=1"></script>
+<script src="admin-charges.js?v=1"></script>
+<script src="admin-pricing.js?v=9"></script>
+<script src="admin-board.js?v=1"></script>   <!-- ★[v110.45] 설정 > 현황판 기기 : 연결 코드 만들기 · 연결 끊기 -->
+<script src="lib/qrcode/qrcode.js"></script>
+<script src="caro-mfa.js?v=1"></script>
+<script src="caro-admin-lock.js?v=2"></script>
+<script src="caro-autoupdate.js"></script>   <!-- ★[v108.3] 새 버전 올라오면 30초 안에 자동 적용 -->
+<script src="caro-icons.js?v=1"></script>
+</body>
+</html>

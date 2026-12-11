@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8"/>
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=1.0,viewport-fit=cover"/>
     <script>/* ★v110.60 하단 시스템 버튼(◁ ○ ||) 영역 : 새 앱(3.4.1~)은 앱이 직접 비켜 준다.
        예전 앱(3.4.0 이하)이 안드로이드 16에서 화면 끝까지 그려질 때만 웹이 아래 48px 를 비운다. */
     (function(){try{var m=/CaroApp\/(\d+)\.(\d+)(?:\.(\d+))?/.exec(navigator.userAgent||'');if(!m)return;
@@ -12,46 +12,14 @@
       f();addEventListener('resize',f);}catch(e){}})();</script>
     <!-- 안드로이드 가상 키보드 뷰포트 처리 -->
     <meta name="interactive-widget" content="resizes-content"/>
+    <!-- ★v110.107 최소 보안 정책(CSP) : 플러그인(object)·base 주소 바꿔치기만 막는다. 스크립트 출처 제한은 시험 뒤에 단계적으로
+         ★v110.108 '폼 전송 주소 제한(form-action)' 줄은 뺐다 — 결제창·카드사 앱 이동은 폼 전송 뒤의 이동을 거치는데, 실제 폰에서 시험할 수 없고 막는 효과(https 주소로는 어차피 보낼 수 있음)도 작다 -->
+    <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'"/>
     <title>CARO MOBILITY</title>
 
-    <!-- ═══ CARO 자동 백업(failover) 워치독 ═══
-         업데이트 불량/공격으로 앱이 정상적으로 안 뜨면 백업 서버로 자동 전환.
-         ★ 아래 BACKUP 주소만 본인 백업 주소로 바꾸세요 (boot.html의 BACKUP과 동일) ★ -->
-    <script>
-        (function(){
-          var BACKUP = "https://여기-백업주소.pages.dev/";   /* ← 백업 주소만 변경 */
-          var BOOT_TIMEOUT = 12000;   /* 이 시간(ms) 내 앱이 안 뜨면 백업 전환 */
-          var KEY = "caro_fo_tried";
-          function host(u){ try{ return new URL(u).host; }catch(e){ return ''; } }
-          var onBackup       = location.host && location.host === host(BACKUP);
-          var notConfigured  = BACKUP.indexOf('여기-') !== -1;
-          var triedThisSess  = false; try{ triedThisSess = sessionStorage.getItem(KEY)==='1'; }catch(e){}
-          var DISABLED = notConfigured || onBackup;
-          window.__caroAlive = false;
-          var redirected = false;
-          function failover(reason){
-            if(DISABLED || redirected || triedThisSess || window.__caroAlive) return;
-            redirected = true;
-            try{ sessionStorage.setItem(KEY,'1'); }catch(e){}
-            try{ console.warn('[CARO failover] → 백업 전환:', reason); }catch(e){}
-            var sep = BACKUP.indexOf('?')>=0 ? '&' : '?';
-            location.replace(BACKUP + sep + 'via=backup');
-          }
-          /* 1) 우리 도메인의 핵심 js/css 로드 실패 → 잠깐 뒤 백업 전환 */
-          window.addEventListener('error', function(ev){
-            var t = ev && ev.target;
-            if(t && (t.tagName==='SCRIPT' || t.tagName==='LINK')){
-              var src = t.src || t.href || '';
-              if(src && src.indexOf(location.origin)===0){
-                setTimeout(function(){ failover('resource-fail'); }, 1500);
-              }
-            }
-          }, true);
-          /* 2) 부트 타임아웃: 시간 내 앱 정상부팅 신호(__caroAlive) 없으면 백업 전환 */
-          setTimeout(function(){ failover('boot-timeout'); }, BOOT_TIMEOUT);
-          window.__caroFailover = failover;   /* 필요시 수동 호출용 */
-        })();
-    </script>
+    <!-- ★v110.107 자동 백업 전환(failover)은 백업 주소가 정해진 적이 없어 계속 꺼져 있었다 → 자리표시자 주소("여기-백업주소")가 든 코드를 없애고
+         다른 파일이 쓰는 이름(__caroAlive · __caroFailover)만 남긴다. 백업 주소를 정하면 그때 다시 만든다. -->
+    <script>window.__caroAlive=false; window.__caroFailover=function(){};</script>
 
     <!-- ═══ CARO 시작화면(스플래시) · 페이드 + 골드 라인 ═══ -->
     <style>
@@ -211,11 +179,22 @@
       #caro-payret .pr-btns button[hidden]{ display:none; }
       @keyframes prSpin{ to{ transform:rotate(360deg); } }
     </style>
+    <!-- ★v110.108 확대 금지(maximum-scale · user-scalable=no)를 풀면서 생기는 두 가지를 막는다.
+         ① 아이폰(Safari · 앱 웹뷰)은 글자가 16px 보다 작은 입력칸을 누르면 화면을 저절로 확대한다 → 아이폰에서만 입력칸 글자를 16px 로
+            (-webkit-touch-callout 은 아이폰 웹킷만 아는 속성이라 안드로이드·PC 는 이 부분을 건너뛴다)
+         ② 상담 채팅 입력줄이 좁은 화면에서 보내기 단추를 밀어내지 않게, 입력칸이 줄어들 수 있게 한다 -->
+    <style id="caro-ios-input-css">
+      @supports (-webkit-touch-callout: none) {
+        input[type=text],input[type=email],input[type=password],input[type=tel],input[type=number],input[type=search],input[type=url],input[type=date],input[type=datetime-local],input[type=time],input:not([type]),select,textarea{ font-size:16px !important; }
+      }
+      .csd-input-bar .csd-input-wrap{ min-width:0; }
+      #cs-msg-input{ min-width:0; width:100%; }
+    </style>
     <script>try{ if(/[?&]payment=(success|ext_success|ret_success)(&|$)/.test(location.search)) document.documentElement.classList.add('caro-payret'); }catch(e){}</script>
     <!-- ★[v110.98] 바깥(CDN) 글꼴·지도·결제 파일이 느려도 화면 그리기를 막지 않게 — 스타일은 받은 뒤 적용, 스크립트는 async (느린 바깥 파일이 앱 시작(DOMContentLoaded)을 붙잡지 않게) -->
     <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700&family=Oswald:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"/>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'"/>
-    <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="lib/leaflet/leaflet.css" media="print" onload="this.media='all'"/>
+    <script async src="lib/leaflet/leaflet.js"></script>
     <!-- 카카오맵 JavaScript SDK (도메인 등록된 키, autoload=false) -->
     <script async src="//dapi.kakao.com/v2/maps/sdk.js?appkey=932e79971e43cfe8bab8710f6190897b&autoload=false&libraries=services" onload="window.__caroKakaoSdk=1" onerror="window.__caroKakaoSdk=2"></script>
     <script>
@@ -655,7 +634,7 @@
 <div class="home-ctrl-switch" id="home-ctrl-switch" onclick="openHomeCtrl()"></div>
 
 <!-- ══ 홈 컨트롤러 모달 ══ -->
-<div id="home-ctrl-modal" class="modal-overlay home-ctrl-overlay" onclick="closeHomeCtrl(event)">
+<div id="home-ctrl-modal" class="modal-overlay home-ctrl-overlay" onclick="closeHomeCtrl(event)" aria-label="차량 제어">
     <div class="modal-box home-ctrl-box">
         <!-- 상단 닫기 바 -->
         <div class="ctrl-close-bar" onclick="closeHomeCtrlDirect()"></div>
@@ -1575,21 +1554,21 @@
         <div class="modal-body">
             <div class="input-group">
                 <label class="input-label" data-i18n="card_num">카드 번호</label>
-                <input type="text" id="ac-num" class="form-input" placeholder="0000 - 0000 - 0000 - 0000" maxlength="19"/>
+                <input type="text" id="ac-num" class="form-input" placeholder="0000 - 0000 - 0000 - 0000" maxlength="19" inputmode="numeric" oninput="fmtCardNum(this)"/>
             </div>
             <div class="input-row" style="gap:10px;">
                 <div class="input-group flex1">
                     <label class="input-label" data-i18n="card_exp">유효기간</label>
-                    <input type="text" id="ac-exp" class="form-input" placeholder="MM / YY" maxlength="7"/>
+                    <input type="text" id="ac-exp" class="form-input" placeholder="MM / YY" maxlength="7" inputmode="numeric" oninput="fmtCardExp(this)"/>
                 </div>
                 <div class="input-group flex1">
                     <label class="input-label">CVC</label>
-                    <input type="text" id="ac-cvc" class="form-input" placeholder="000(0)" maxlength="4"/>
+                    <input type="text" id="ac-cvc" class="form-input" placeholder="000(0)" maxlength="4" inputmode="numeric" oninput="fmtCardCvc(this)"/>
                 </div>
             </div>
             <div class="input-group">
                 <label class="input-label">카드 별칭 (선택)</label>
-                <input type="text" id="ac-name" class="form-input" placeholder="예: 내 신한카드"/>
+                <input type="text" id="ac-name" class="form-input" placeholder="예: 내 신한카드" maxlength="20"/>
             </div>
         </div>
         <div class="modal-footer">
@@ -1835,7 +1814,7 @@
 </div>
 
 <!-- ══ 결제 수단 선택 바텀시트 ══ -->
-<div class="modal-overlay" id="pay-sheet-overlay" onclick="closePaySheet(event)">
+<div class="modal-overlay" id="pay-sheet-overlay" onclick="closePaySheet(event)" aria-label="결제 수단 선택">
     <div class="modal-box" style="max-width:480px;padding:0;">
         <div style="padding:20px 20px 8px;">
             <div style="font-size:1.1rem;font-weight:700;color:var(--text-1);margin-bottom:16px;">결제 수단을 선택하세요</div>
@@ -1849,7 +1828,7 @@
         </div>
     </div>
 </div>
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <!-- ══ 안드로이드 PWA 설치 배너 ══ -->
 <div id="android-install-banner" style="display:none;position:fixed;bottom:0;left:0;right:0;z-index:9990;
@@ -1879,24 +1858,25 @@
 <script src="caro-config.js?v=4"></script>
 <script type="module" src="firebase-config.js?v=9" onerror="window.__caroFbFail&&window.__caroFbFail()"></script>
 <script src="caro-mfa.js?v=2"></script>   <!-- 2단계 인증 코드 창 (관리자 계정이 이 화면에서 로그인할 때만 뜸) -->
-<script src="script.js?v=45"></script>
+<script src="script.js?v=53"></script>
 <script type="module" src="caro-auth.js?v=2"></script>
 <script src="script-photo-upload.js?v=6"></script>
-<script src="customer-notices.js?v=10"></script>
-<script src="customer-redesign.js?v=200"></script>
-<script src="caro-sync-fix.js?v=15"></script>
+<script src="customer-notices.js?v=11"></script>
+<script src="customer-redesign.js?v=205"></script>
+<script src="caro-sync-fix.js?v=16"></script>
 <script src="caro-icons.js?v=1"></script>
 <script src="caro-ux.js?v=1"></script>
 <script src="caro-launch.js?v=1"></script>
-<script src="caro-secure.js?v=9"></script>
-<script src="caro-biz.js?v=1"></script>   <!-- ★[v110.97] CARO 비즈 (신청 · 승인 상태 · 내 비즈 · 임직원 · 업무용 결제) -->
+<script src="caro-secure.js?v=13"></script>
+<script src="caro-biz.js?v=2"></script>   <!-- ★[v110.97] CARO 비즈 (신청 · 승인 상태 · 내 비즈 · 임직원 · 업무용 결제) -->
 <script src="caro-secure-auth.js?v=1"></script>   <!-- ★[v109] 중요 작업 재인증 · 30일 미사용 자동 로그아웃 -->
-<script src="caro-travel.js?v=3"></script>   <!-- ★[v110] 인천 드라이브 코스 (홈 카드 · 코스 · 여행지 상세) -->
+<script src="caro-travel.js?v=4"></script>   <!-- ★[v110] 인천 드라이브 코스 (홈 카드 · 코스 · 여행지 상세) -->
 <script src="caro-live.js?v=3"></script>
-<script src="caro-swap.js?v=2"></script>
+<script src="caro-swap.js?v=3"></script>
 <script src="caro-wake.js?v=1"></script>   <!-- ★[v110.62] 차량 명령 빠른 깨우기 -->
-<script src="caro-ble.js?v=3"></script>   <!-- ★[v110.63] 블루투스 스마트키 (앱 3.5.0 이상 · 지하 주차장에서도 문 열기 · 잠금) -->
-<script src="caro-photo.js?v=2"></script>   <!-- ★[v110.61] 주행 전 차량 촬영 — 한 화면 · 4방향 순서대로 -->   <!-- ★[v110.59] 운영팀 차량 교체 요청 → 고객 동의 창 -->   <!-- ★[v110.58] 잠금화면 실시간 카드 (안드로이드 앱 3.4.0 이상에서만 동작) -->
+<script src="caro-ble.js?v=4"></script>   <!-- ★[v110.63] 블루투스 스마트키 (앱 3.5.0 이상 · 지하 주차장에서도 문 열기 · 잠금) -->
+<script src="caro-photo.js?v=3"></script>   <!-- ★[v110.61] 주행 전 차량 촬영 — 한 화면 · 4방향 순서대로 -->   <!-- ★[v110.59] 운영팀 차량 교체 요청 → 고객 동의 창 -->   <!-- ★[v110.58] 잠금화면 실시간 카드 (안드로이드 앱 3.4.0 이상에서만 동작) -->
+<script src="caro-a11y.js?v=3"></script>   <!-- ★[v110.107] 접근성 보강 (화면 읽기·키보드: 버튼 역할·팝업 창·체크박스·이름 없는 버튼) -->
 <!-- ══ 드럼롤 날짜/시간 피커 ══ -->
 <div class="drum-overlay" id="drum-overlay" onclick="closeDrumPicker()">
     <div class="drum-sheet" id="drum-sheet">
@@ -2617,7 +2597,7 @@
 
 
 <!-- ═══ 공통 성공 모달 ═══ -->
-<div id="cs-success-modal" class="modal-overlay" style="z-index:9999;">
+<div id="cs-success-modal" class="modal-overlay" style="z-index:9999;" aria-labelledby="cs-modal-title">
     <div class="modal-box">
         <div class="modal-body" style="padding:32px 24px 24px;text-align:center;">
             <div class="csd-success-icon">✓</div>

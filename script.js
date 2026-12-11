@@ -3,6 +3,9 @@
    Android WebView + PWA 호환
    ============================================================ */
 
+/* ★[v110.109] 차량 이름·사진 주소·연료 같은 '데이터'를 화면(HTML)에 붙일 때 쓰는 이스케이프 — 이름에 <, &, " 가 들어 있어도 화면이 깨지거나 코드가 실행되지 않게 한다 */
+function _CE(v){ try{ return window.caroEsc ? window.caroEsc(v) : String(v==null?'':v); }catch(e){ return String(v==null?'':v); } }
+
 /* ─────────────────────────────────────────────
    1. 차량 SVG
 ───────────────────────────────────────────── */
@@ -777,18 +780,22 @@ function setDrumIndex(type, list, count, newIdx, ITEM_H, animated){
 function attachDrumDrag(type, list, count, initIdx, ITEM_H){
   ITEM_H=ITEM_H||ITEM_H_DRUM;
   var wrap=list.parentElement;
-  var startY=0, startIdx=initIdx, dragging=false;
+  /* ★[v110.109] 시간 선택창을 열 때마다 새로 붙이므로, 앞서 붙인 것을 먼저 뗀다.
+     예전엔 열 때마다 끌기 핸들러가 쌓여 30번 열면 한 번 끌 때 30개가 같이 돌았다. */
+  if(wrap && typeof wrap.__drumOff==='function'){ try{ wrap.__drumOff(); }catch(_e){} }
+  var startY=0, startIdx=initIdx, dragging=false, moved=false, endT=0;
   var lastY=0, velY=0, lastT=0;
 
   function getIdx(){ return drumState[type+'Idx']; }
 
   function onStart(y){
-    dragging=true; startY=y; startIdx=getIdx();
+    dragging=true; moved=false; startY=y; startIdx=getIdx();
     lastY=y; velY=0; lastT=Date.now();
     list.style.transition='none';
   }
   function onMove(y){
     if(!dragging) return;
+    if(Math.abs(startY-y)>4) moved=true;
     var now=Date.now(); var dt=Math.max(now-lastT,1);
     velY=(lastY-y)/dt;
     lastY=y; lastT=now;
@@ -805,7 +812,7 @@ function attachDrumDrag(type, list, count, initIdx, ITEM_H){
   }
   function onEnd(){
     if(!dragging) return;
-    dragging=false;
+    dragging=false; endT=Date.now();
     var dy=startY-lastY;
     var momentum=velY*180;
     var currentOffset=startIdx*ITEM_H+dy;
@@ -813,14 +820,39 @@ function attachDrumDrag(type, list, count, initIdx, ITEM_H){
     var finalIdx=Math.max(0,Math.min(count-1,Math.round(targetOffset/ITEM_H)));
     setDrumIndex(type, list, count, finalIdx, ITEM_H, true);
   }
+  /* ★[v110.109] 마우스로 끌었다 놓으면 끌고 있던 항목 위에서 click 이 이어서 발생해,
+     방금 끌어 정한 값이 처음 값으로 되돌아갔다(손가락은 click 이 안 생겨 정상). 끈 직후의 click 은 버린다. */
+  function onClickCap(e){
+    var recent=moved && (Date.now()-endT<500);
+    moved=false;
+    if(recent){ e.stopPropagation(); e.preventDefault(); }
+  }
+  function tStart(e){ if(e.touches&&e.touches[0]) onStart(e.touches[0].clientY); }
+  function tMove(e){ if(e.touches&&e.touches[0]) onMove(e.touches[0].clientY); e.preventDefault(); }
+  function tEnd(){ onEnd(); }
+  function mDown(e){ onStart(e.clientY); e.preventDefault(); }
+  function mMove(e){ if(dragging) onMove(e.clientY); }
+  function mUp(){ if(dragging) onEnd(); }
 
-  wrap.addEventListener('touchstart',function(e){ onStart(e.touches[0].clientY); },{passive:true});
-  wrap.addEventListener('touchmove',function(e){ onMove(e.touches[0].clientY); e.preventDefault(); },{passive:false});
-  wrap.addEventListener('touchend',function(){ onEnd(); });
-  wrap.addEventListener('touchcancel',function(){ onEnd(); });
-  wrap.addEventListener('mousedown',function(e){ onStart(e.clientY); e.preventDefault(); });
-  document.addEventListener('mousemove',function(e){ if(dragging) onMove(e.clientY); });
-  document.addEventListener('mouseup',function(){ if(dragging) onEnd(); });
+  wrap.addEventListener('touchstart',tStart,{passive:true});
+  wrap.addEventListener('touchmove',tMove,{passive:false});
+  wrap.addEventListener('touchend',tEnd);
+  wrap.addEventListener('touchcancel',tEnd);
+  wrap.addEventListener('mousedown',mDown);
+  wrap.addEventListener('click',onClickCap,true);
+  document.addEventListener('mousemove',mMove);
+  document.addEventListener('mouseup',mUp);
+  wrap.__drumOff=function(){
+    wrap.removeEventListener('touchstart',tStart);
+    wrap.removeEventListener('touchmove',tMove);
+    wrap.removeEventListener('touchend',tEnd);
+    wrap.removeEventListener('touchcancel',tEnd);
+    wrap.removeEventListener('mousedown',mDown);
+    wrap.removeEventListener('click',onClickCap,true);
+    document.removeEventListener('mousemove',mMove);
+    document.removeEventListener('mouseup',mUp);
+    wrap.__drumOff=null;
+  };
   list.querySelectorAll('.drum-item').forEach(function(el,i){
     el.addEventListener('click',function(){
       var di=i-3;
@@ -911,11 +943,17 @@ function setupDateInputs(){
 /* ─────────────────────────────────────────────
    8. 화면 전환
 ───────────────────────────────────────────── */
+/* ★[v110.109] 화면 전환이 겹칠 때 : 가장 마지막으로 부른 화면만 남긴다.
+   예전엔 ① 이동 직후(0.15초 안)에 원래 화면으로 되돌아가면 요청이 무시되어 새 화면이 열렸고
+   ② 0.2~0.35초 사이에 되돌아가면 되돌아간 화면의 '정리 예약' 이 나중에 켜진 화면을 꺼서 앱이 빈 화면이 되었고
+   ③ 0.15초 안에 서로 다른 화면 둘을 연달아 열면 두 화면이 겹쳐 보였다. */
+var _goToSeq=0, _goToPend=null, _goToWant=null;
 function goTo(screenId, immediate){
   var allActive=document.querySelectorAll('.screen.active');
   var next=document.getElementById(screenId);
   if(!next) return;
-  if(allActive.length===1 && allActive[0]===next) return;
+  if(allActive.length===1 && allActive[0]===next && !_goToPend) return;
+  var _seq=++_goToSeq; _goToWant=next; _goToPend=null;
 
   /* BL 전환 시 body 배경 — 카로 더 블랙 차량일 때만 검정, 그 외 항상 초기화 */
     var isbl=!!(selectedCar&&selectedCar.isBlackLabel);
@@ -938,10 +976,15 @@ function goTo(screenId, immediate){
 
   /* 일반 전환 (애니메이션) */
   allActive.forEach(function(s){
+    if(s===next){ s.classList.remove('exit'); return; }   /* 가려던 화면이 이미 켜져 있으면 그대로 둔다 */
     s.classList.add('exit');
-    setTimeout(function(){ s.classList.remove('active','exit'); },380);
+    setTimeout(function(){ if(s===_goToWant) return; s.classList.remove('active','exit'); },380);   /* 그 사이 다시 가려는 화면이면 끄지 않는다 */
   });
+  if(allActive.length===1 && allActive[0]===next) return;   /* 진행 중이던 다른 화면 이동을 취소하고 이 화면에 머문다 */
+  _goToPend=next;
   setTimeout(function(){
+    if(_seq!==_goToSeq) return;   /* 더 나중에 부른 전환이 있으면 그쪽이 처리 */
+    _goToPend=null;
     next.classList.add('active'); next.scrollTop=0;
     _afterGoTo(screenId, next);
   },190);
@@ -1132,7 +1175,7 @@ var LOCKOUT_KEY  = 'caro_lockout_v2';
 function getLockout(){
   try{ return JSON.parse(localStorage.getItem(LOCKOUT_KEY)||'{}'); }catch(e){ return {}; }
 }
-function saveLockout(obj){ localStorage.setItem(LOCKOUT_KEY, JSON.stringify(obj)); }
+function saveLockout(obj){ try{ localStorage.setItem(LOCKOUT_KEY, JSON.stringify(obj)); }catch(e){} }   /* ★[v110.109] 저장소가 막힌 폰에서도 로그인 실패 안내가 끊기지 않게 */
 
 function isLockedOut(id){
   var lo=getLockout(), rec=lo[id];
@@ -1547,20 +1590,37 @@ function handleLogin(){
     fn.signInWithEmailAndPassword(fbAuth, email, pw)
       .then(function(cred){
         clearTimeout(slowT); if(err) err.textContent='';
-        userInfo.email=cred.user.email||'';
-        loadUserProfile(cred.user.uid);
-        loginSuccess(cred.user.uid, cred.user.displayName||id);
+        /* ★[v110.109] 로그인은 이미 성공했다. 그 뒤 화면 준비에서 오류가 나도 아래 .catch 로 넘어가
+           '비밀번호 틀림'으로 안내되고 실패 횟수까지 쌓이던 것 → 여기서 끊어 따로 안내한다 */
+        try{
+          userInfo.email=cred.user.email||'';
+          try{ loadUserProfile(cred.user.uid); }catch(pe){ console.warn('[CARO] 프로필 읽기 오류(로그인은 계속 진행):', pe&&pe.message); }
+          loginSuccess(cred.user.uid, cred.user.displayName||id);
+        }catch(pe2){
+          console.error('[CARO] 로그인 뒤 화면 준비 오류:', pe2&&pe2.message);
+          if(err) err.textContent='로그인은 됐지만 화면을 여는 중 문제가 생겼어요. 앱을 다시 열어 주세요.';
+          if(btn) btn.disabled=false;
+        }
       })
       .catch(function(e){
         clearTimeout(slowT);
-        if(e.code==='auth/too-many-requests'){
+        var code=(e&&e.code)||'';
+        if(code==='auth/too-many-requests'){
           if(err) err.textContent='너무 많은 시도로 잠금되었습니다. 잠시 후 다시 시도하세요.';
           if(btn) btn.disabled=false;
-        } else if(e.code==='auth/network-request-failed'){
+        } else if(code==='auth/network-request-failed'){
           if(err) err.textContent='네트워크 연결을 확인해 주세요.';
           if(btn) btn.disabled=false;
-        } else {
+        } else if(code==='auth/user-disabled'){
+          if(err) err.textContent='이용이 정지된 계정이에요. 고객센터로 문의해 주세요.';
+          if(btn) btn.disabled=false;
+        } else if(!code || /^auth\/(wrong-password|invalid-credential|invalid-login-credentials|user-not-found|invalid-email|invalid-password|missing-password|missing-email)$/.test(code)){
           loginFail();
+        } else {
+          /* ★[v110.109] 서버·폰 쪽 오류(auth/internal-error 등)를 '비밀번호 틀림'으로 세어 5분간 잠그지 않는다 */
+          console.warn('[CARO] 로그인 오류 코드:', code);
+          if(err) err.textContent='로그인을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
+          if(btn) btn.disabled=false;
         }
       });
     return;
@@ -1647,6 +1707,17 @@ function handleSignup(){
     userInfo.id=id; userInfo.email=email; userInfo.name=name; userInfo.phone=phone||''; userInfo.birth=birth||'';
     /* ★ [v101] 가입 때 입력한 면허를 즉시 로컬에도 표준형으로 반영 (서버에는 아래 setDoc 으로 저장됨) */
     try{ caroApplyLicenseLocal(signupLic); }catch(e){}   /* ★[v109] 서버가 암호화 저장 후 돌려준 가린 값 */
+    /* ★[v110.109] 가입 때 체크한 '[선택] 마케팅 정보 수신 동의'를 마이페이지 › 혜택 & 이벤트(알림 설정)에도 켜 둔다.
+       예전엔 체크해도 그 화면은 항상 '꺼짐'으로 보였고, 서버가 보는 값도 그 화면의 설정(users.caroMirror.caro_apd_notif)뿐이라 가입 때의 동의가 어디에도 쓰이지 않았다.
+       체크하지 않았으면 건드리지 않는다(기본 꺼짐). 야간(21~08시) 광고는 별도 동의라 가입 때는 켜지 않는다. 저장소가 막혀 있어도 가입은 계속된다. */
+    try{
+      if(consents && consents.marketing===true){
+        var _np=null; try{ _np=JSON.parse(localStorage.getItem('caro_apd_notif')||'null'); }catch(e2){ _np=null; }
+        if(!_np || typeof _np!=='object' || Array.isArray(_np)) _np={push:true,email:true,sms:false,marketing:false,night:false};
+        _np.marketing=true;
+        localStorage.setItem('caro_apd_notif', JSON.stringify(_np));
+      }
+    }catch(e){}
     if(btn){ btn.disabled=false; btn.textContent='가입 완료'; }
     goSignupStep(4);
   }
@@ -1781,6 +1852,7 @@ function checkDuplicate(){
   var email=val('su-email').toLowerCase();
   var hint=document.getElementById('id-hint');
   if(!hint) return;
+  try{ hint.dataset.chk=''; }catch(e){}   /* ★[v110.109] 어떤 이메일을 확인했는지 기억 — 확인 뒤에 이메일을 바꾸면 다시 확인하게 (customer-redesign.js validateInfo) */
   if(!email){ showToast('이메일을 입력해 주세요.'); return; }
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
     hint.textContent='올바른 이메일 형식으로 입력해 주세요.';
@@ -1795,13 +1867,13 @@ function checkDuplicate(){
   /* Firebase 미연결 */
   if(!fbReady()){
     hint.textContent='사용 가능한 이메일입니다.';
-    hint.style.color='#1d7a3a'; return;
+    hint.style.color='#1d7a3a'; try{ hint.dataset.chk=email; }catch(e){} return;
   }
   var fn=window.FB_FN, fbAuth=window.FB_AUTH;
   /* fetchSignInMethodsForEmail 함수 없으면 종료 */
   if(typeof fn.fetchSignInMethodsForEmail !== 'function'){
     hint.textContent='사용 가능한 이메일입니다.';
-    hint.style.color='#1d7a3a'; return;
+    hint.style.color='#1d7a3a'; try{ hint.dataset.chk=email; }catch(e){} return;
   }
   hint.textContent='확인 중...'; hint.style.color='#888';
   /* ★[v110.98] 인터넷이 느리면 '확인 중...' 에서 영원히 멈춰 가입 버튼이 막히던 것 — 8초까지만 기다린다.
@@ -1813,22 +1885,24 @@ function checkDuplicate(){
         hint.style.color='#b23a3a';
       } else {
         hint.textContent='사용 가능한 이메일입니다.';
-        hint.style.color='#1d7a3a';
+        hint.style.color='#1d7a3a'; try{ hint.dataset.chk=email; }catch(e){}
       }
     })
     .catch(function(e){
-      if(e && e.code==='caro/timeout'){
+      var c=(e&&e.code)||'';
+      if(c==='caro/timeout'){
         hint.textContent='사용 가능한 이메일입니다. (가입할 때 한 번 더 확인해요)';
-        hint.style.color='#1d7a3a';
-      } else if(e.code==='auth/invalid-email'){
+        hint.style.color='#1d7a3a'; try{ hint.dataset.chk=email; }catch(_e){}
+      } else if(c==='auth/invalid-email'){
         hint.textContent='올바른 이메일 형식으로 입력해 주세요.';
         hint.style.color='#b23a3a';
-      } else if(e.code==='auth/network-request-failed'){
+      } else if(c==='auth/network-request-failed'){
         hint.textContent='네트워크 연결을 확인해 주세요.';
         hint.style.color='#b23a3a';
       } else {
-        hint.textContent='오류 발생: '+(e.code||'unknown');
-        hint.style.color='#b23a3a';
+        /* ★[v110.109] 알 수 없는 오류에 'auth/…' 같은 영어 코드를 그대로 보여 주고 가입까지 막던 것 — 같은 이메일인지는 '가입 완료' 때 서버가 한 번 더 확인한다 */
+        hint.textContent='이메일 확인이 잠시 안 돼요. (가입할 때 한 번 더 확인해요)';
+        hint.style.color='#1d7a3a'; try{ hint.dataset.chk=email; }catch(_e){}
       }
     });
 }
@@ -1871,7 +1945,7 @@ function handleFindId(){
   showToast('계정을 찾고 있습니다…');
   window.FB_CALL('findIdByPhone',{name:nm, phone:ph}).then(function(res){
     if(!r) return; r.style.display='block';
-    if(res&&res.found){ r.style.background='rgba(29,122,58,.08)'; r.style.border='1px solid rgba(29,122,58,.2)'; r.style.color='#1d7a3a'; r.innerHTML='✅ 가입된 이메일<br><strong style="font-size:1.05rem;">'+res.maskedEmail+'</strong><br><span style="font-size:.78rem;font-weight:400;">전체 주소는 고객센터에서 본인 확인 후 안내드립니다.</span>'; }
+    if(res&&res.found){ r.style.background='rgba(29,122,58,.08)'; r.style.border='1px solid rgba(29,122,58,.2)'; r.style.color='#1d7a3a'; r.innerHTML='✅ 가입된 이메일<br><strong style="font-size:1.05rem;">'+_CE(res.maskedEmail)+'</strong><br><span style="font-size:.78rem;font-weight:400;">전체 주소는 고객센터에서 본인 확인 후 안내드립니다.</span>'; }
     else { r.style.background='rgba(178,58,58,.06)'; r.style.border='1px solid rgba(178,58,58,.2)'; r.style.color='#b23a3a'; r.textContent='일치하는 계정을 찾을 수 없습니다.'; }
   }).catch(function(e){ if(r){ r.style.display='block'; r.style.color='#b23a3a'; r.textContent=/resource-exhausted/.test(e&&e.code||'')?'시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.':'조회에 실패했습니다. 잠시 후 다시 시도해 주세요.'; } });
 }
@@ -1992,6 +2066,8 @@ function caroAgeFromBirth(b){
     if(d.length!==8) return null;
     var y=+d.slice(0,4), m=+d.slice(4,6), dd=+d.slice(6,8);
     if(!(y>1900&&m>=1&&m<=12&&dd>=1&&dd<=31)) return null;
+    /* ★[v110.109] 2월 31일 같은 없는 날짜 · 오늘 이후의 날짜는 거른다 (예전엔 통과해서 "현재 만 -73세" 같은 문구가 나오거나 가입 정보에 그대로 저장됐다) */
+    var _dt=new Date(y,m-1,dd); if(_dt.getFullYear()!==y||_dt.getMonth()!==m-1||_dt.getDate()!==dd||_dt.getTime()>Date.now()) return null;
     var now=new Date(); var age=now.getFullYear()-y; if(now.getMonth()+1<m||(now.getMonth()+1===m&&now.getDate()<dd)) age--;
     return age;
   }catch(e){ return null; }
@@ -2073,7 +2149,7 @@ function handleLogout(){
   userInfo={id:'',email:'',license:'',name:''};
   window.__caroResFromServer = null;
   /* 🔒 보안: 로그아웃 시 이전 계정의 예약·이용내역·카드 정보 메모리/캐시 완전 제거 */
-  myReservations=[]; cancelledHistory=[]; savedCards=[];
+  myReservations=[]; cancelledHistory=[]; savedCards=[]; try{ caroSyncCtrlIdx(); }catch(e){}
   /* 기기에 남는 '계정별' 로컬 데이터 전부 제거 (다음 계정에 섞여 들어가던 문제) — 서버 백업(미러)에는 건드리지 않음 */
   caroClearUserLocal(_prevId);
   setTimeout(function(){ window.__caroLoggingOut = false; }, 4000);
@@ -2152,6 +2228,8 @@ function initMap(){
   }
   caroMap=L.map('caro-map',{zoomControl:true,scrollWheelZoom:false}).setView([37.4150,126.6820],11);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:18}).addTo(caroMap);
+  /* ★[v110.109] 지도 오른쪽 아래 'Leaflet' 링크를 없앤다 — 실수로 누르면 앱 화면 전체가 leafletjs.com 으로 넘어갔다(안드로이드 앱은 웹뷰 안에서 그 주소를 연다). OpenStreetMap 표기는 그대로 둔다 */
+  try{ if(caroMap.attributionControl && caroMap.attributionControl.setPrefix) caroMap.attributionControl.setPrefix(false); }catch(e){}
   caroMapReady=true;
   /* 지도 이동/줌 시 차량 리스트 자동 필터링 */
     caroMap.on('moveend zoomend', function(){
@@ -2191,7 +2269,7 @@ function updateMapMarkers(){
             className: '', iconSize: [34,44], iconAnchor: [17,37]
           });
     if(!(isFinite(car.lat)&&isFinite(car.lng))) return; var marker=L.marker([car.lat,car.lng],{icon:icon}).addTo(caroMap)
-      .bindPopup('<b>'+getCarName(car)+'</b><br>'+(car.fuel||'')+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:'+col+';font-weight:700;">'+label+'</span>');
+      .bindPopup('<b>'+_CE(getCarName(car))+'</b><br>'+_CE(car.fuel||'')+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:'+col+';font-weight:700;">'+label+'</span>');
     mapMarkers.push(marker);
   });
 
@@ -2249,14 +2327,16 @@ function updateCarSheetCount(){
               className: '', iconSize: [34,44], iconAnchor: [17,37]
             });
       if(!(isFinite(car.lat)&&isFinite(car.lng))) return; var marker=L.marker([car.lat,car.lng],{icon:icon}).addTo(caroMap)
-        .bindPopup('<b>⭐ '+car.name+'</b><br>'+(car.fuel||'')+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:#c8a96e;font-weight:700;">CARO THE BLACK</span>');
+        .bindPopup('<b>⭐ '+_CE(car.name)+'</b><br>'+_CE(car.fuel||'')+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:#c8a96e;font-weight:700;">CARO THE BLACK</span>');
       mapMarkers.push(marker);
     });
   }
   window.initCarBottomSheet=initCarBottomSheet;
 
 function getCarName(car){
-  return currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name;
+  /* ★[v110.109] 그 언어의 이름이 없는 차(관제 '차량 등록'으로 만든 차는 name 만 있다)는 한국어 이름을 보여 준다 — 예전엔 영어·일본어·중국어 화면에서 이름이 빈칸이었다 */
+  if(!car) return '';
+  return (currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name)||car.name||'';
 }
 
 function renderCars(){
@@ -2280,7 +2360,8 @@ function renderCars(){
     }
   });
   /* 지도 마커도 동기화 */
-  updateMapMarkers();
+  /* ★[v110.109] 지도 쪽 오류가 차량 목록 그리기를 막지 않게 한다 — 예전엔 좌표 없는 차 하나 때문에 마커 함수가 오류를 던지면 목록이 이미 비워진 채로 끝나 차량이 한 대도 안 보였다 */
+  try{ updateMapMarkers(); }catch(e){ try{ console.warn('[CARO] 지도 마커 갱신 오류(목록은 계속 그림):', e && e.message); }catch(_e){} }
 
   var visibleCars = CARS_DATA.filter(isCarInMapBounds);
   visibleCars.forEach(function(car){
@@ -2301,7 +2382,9 @@ function renderCars(){
       statusLabel='대여 중'; statusCls='busy';
     }
 
-    var kmInfo=car.fuel==='전기'?(car.kmRate+'원/km'):'50km 주행 무료';
+    /* ★[v110.109] 전기차인데 km 요금이 비어 있으면 'undefined원/km' 로 보이던 것 — 서버가 청구하는 기본값(240원)과 같게 표시 */
+    /* ★[v110.109] 목록의 주행 요금 문구를 서버가 실제로 청구하는 값과 맞춘다 — 차 데이터에 무료 거리(fuelFreeKm)가 없으면 서버는 0km부터 km당 요금(기본 240원)을 청구하는데, 예전엔 무조건 '50km 주행 무료'로 적혀 있었다 */
+    var kmInfo=car.fuel==='전기'?((+car.kmRate||240)+'원/km'):((+car.fuelFreeKm>0)?(Math.round(+car.fuelFreeKm)+'km 주행 무료'):((+car.kmRate||240)+'원/km'));
     var _E=window.caroEsc||function(v){return String(v==null?'':v);};   /* ★[v106] 차량 데이터 이스케이프 */
     var optLines=(car.options||'').split('\n').map(function(l){return '<div class="car-opt-line">'+_E(l)+'</div>';}).join('');
 
@@ -2370,10 +2453,10 @@ function renderReservationCard(){
   var fuelLabel=selectedCar.fuel==='전기'?'배터리':'연료';
   el.className='res-car-section';
   el.innerHTML=
-    '<img class="res-car-img" src="'+selectedCar.img+'" alt="'+getCarName(selectedCar)+'"/>'+
+    '<img class="res-car-img" src="'+_CE(selectedCar.img)+'" alt="'+_CE(getCarName(selectedCar))+'"/>'+
     '<div class="res-car-info">'+
-      '<div class="res-car-name">'+getCarName(selectedCar)+'</div>'+
-      '<div class="res-car-sub">'+(selectedCar.fuel||'')+'</div>'+
+      '<div class="res-car-name">'+_CE(getCarName(selectedCar))+'</div>'+
+      '<div class="res-car-sub">'+_CE(selectedCar.fuel||'')+'</div>'+
       '<div class="res-car-price">'+selectedCar.pricePerHour.toLocaleString()+'원 / h</div>'+
       '<div style="margin-top:5px;">'+
         '<div style="font-size:.68rem;color:var(--text-m);margin-bottom:3px;">'+fuelLabel+' '+(fuelKnown?fuelPct+'%':'확인 중 (단말 연결 후 표시)')+'</div>'+
@@ -2466,7 +2549,7 @@ function updatePriceSummary(){
   sum.innerHTML=
     '<div class="price-row"><span>차량 요금'+(bh<hrs?' <small style="color:#8a8f99;font-weight:600">('+hrs+'시간 중 '+bh+'시간분 · 하루 최대 10시간 요금)</small>':'')+'</span><span>'+carCost.toLocaleString()+'원</span></div>'+
     (bizAmt>0?'<div class="price-row"><span>비즈 할인</span><span style="color:#1d7a3a">-'+bizAmt.toLocaleString()+'원</span></div>':'')+
-    '<div class="price-row"><span>면책 ('+insName+')</span><span>'+insCost.toLocaleString()+'원</span></div>'+
+    '<div class="price-row"><span>면책 ('+_CE(insName)+')</span><span>'+insCost.toLocaleString()+'원</span></div>'+
     (freeAmt>0?'<div class="price-row"><span>첫 1시간 무료 <small style="color:#8a8f99;font-weight:600">(보험료 별도)</small></span><span style="color:#1d7a3a">-'+freeAmt.toLocaleString()+'원</span></div>':'')+
     (couponDiscount>0?'<div class="price-row"><span>쿠폰 할인</span><span style="color:#1d7a3a">-'+couponDiscount.toLocaleString()+'원</span></div>':'')+
     (pointDiscount>0?'<div class="price-row"><span>포인트 할인</span><span style="color:#1d7a3a">-'+pointDiscount.toLocaleString()+'원</span></div>':'')+
@@ -2495,6 +2578,9 @@ function goToPayment(){
   var e=new Date(document.getElementById('res-end').value);
   if(isNaN(s)||isNaN(e)||e<=s){ showToast('이용 시간을 올바르게 설정해 주세요.'); return; }
 
+  /* ★[v110.109] 이미 지난 시작 시각이면 결제 화면까지 보내지 않는다. 서버(createOrder)도 10분 넘게 지난 시작은 거절하므로 같은 기준으로 맞춘다. */
+  if(s.getTime() < Date.now()-10*60000){ showToast('대여 시작 시각이 이미 지났어요. 시작 시각을 지금 이후로 다시 골라 주세요.'); return; }
+
   /* ── 시간 중복 예약 방지 ── */
   var overlapRes=null;
   myReservations.forEach(function(r){
@@ -2521,14 +2607,14 @@ function goToPayment(){
   var pcc=document.getElementById('pay-car-card');
   var insName=currentLang==='en'?ins.nameen:currentLang==='ja'?ins.nameja:currentLang==='zh'?ins.namezh:ins.name;
   if(pcc) pcc.innerHTML=
-    '<img class="pay-car-img" src="'+selectedCar.img+'" alt="'+getCarName(selectedCar)+'"/>'+
+    '<img class="pay-car-img" src="'+_CE(selectedCar.img)+'" alt="'+_CE(getCarName(selectedCar))+'"/>'+
     '<div class="pay-car-details">'+
-      '<div class="pay-car-name">'+getCarName(selectedCar)+'</div>'+
+      '<div class="pay-car-name">'+_CE(getCarName(selectedCar))+'</div>'+
       '<div class="pay-car-meta">'+
         '<span>📅 '+fmtDT(s)+' → '+fmtDT(e)+'</span>'+
         '<span>⏱ '+hrs+'시간</span>'+
-        '<span>⚡ '+(selectedCar.fuel||'')+'</span>'+
-        '<span>🛡 '+insName+'</span>'+
+        '<span>⚡ '+_CE(selectedCar.fuel||'')+'</span>'+
+        '<span>🛡 '+_CE(insName)+'</span>'+
       '</div>'+
     '</div>';
   var ptr=document.getElementById('pay-total-row');
@@ -2611,6 +2697,17 @@ function caroCardOk(numStr){
   return /^3[47]/.test(d) ? d.length===15 : d.length===16;
 }
 window.caroCardOk=caroCardOk;
+/* ★[v110.109] 유효기간 검사 — 예전엔 '비어 있지 않으면' 통과해서 "0" · "99 / 99" 같은 값도 카드로 등록됐다. 월 01~12, 이번 달 이후, 15년 이내만 인정 */
+function caroCardExpOk(expStr){
+  var d=String(expStr||'').replace(/\D/g,'');
+  if(d.length!==4) return false;
+  var mm=parseInt(d.slice(0,2),10), yy=parseInt(d.slice(2),10);
+  if(mm<1||mm>12) return false;
+  var now=new Date(), cy=now.getFullYear()%100, cm=now.getMonth()+1;
+  var ym=yy*12+mm, cur=cy*12+cm;
+  return ym>=cur && ym<=cur+15*12;
+}
+window.caroCardExpOk=caroCardExpOk;
 function fmtCardExp(el){
   var v=el.value.replace(/\D/g,'').slice(0,4);
   if(v.length>=3) el.value=v.slice(0,2)+' / '+v.slice(2);
@@ -2706,14 +2803,14 @@ function renderMyReservations(){
     var card=document.createElement('div'); card.className='my-res-card';
     card.innerHTML=
       '<div class="my-res-header">'+
-        '<span class="my-res-no">'+r.bookNo+'</span>'+
+        '<span class="my-res-no">'+_CE(r.bookNo)+'</span>'+
         '<span class="my-res-status" style="background:'+statusBg+';color:'+statusColor+'">'+statusLabel+'</span>'+
       '</div>'+
       '<div class="my-res-car-row">'+
-        '<img class="my-res-img" src="'+r.car.img+'" alt="'+getCarName(r.car)+'"/>'+
+        '<img class="my-res-img" src="'+_CE(r.car.img)+'" alt="'+_CE(getCarName(r.car))+'"/>'+
         '<div>'+
-          '<div class="my-res-car-name">'+getCarName(r.car)+'</div>'+
-          '<div class="my-res-car-sub">'+(r.car.fuel||'')+'</div>'+
+          '<div class="my-res-car-name">'+_CE(getCarName(r.car))+'</div>'+
+          '<div class="my-res-car-sub">'+_CE(r.car.fuel||'')+'</div>'+
         '</div>'+
       '</div>'+
       '<div class="my-res-detail">'+
@@ -2730,6 +2827,20 @@ function renderMyReservations(){
    17-1. 컨트롤러 공통 변수
 ───────────────────────────────────────────── */
 var ctrlResIdx=-1;
+/* ★[v110.109] ctrlResIdx 는 예약 목록의 '위치 번호'다. 목록이 바뀌면(다른 기기에서 예약 · 취소, 서버 자동 취소, 새 예약 도착) 그 번호가 다른 예약
+   (반납이 끝난 것 · 다음 예약)을 가리켜서, 제어 화면의 문 열기 · 잠금 · 사진 저장 · 반납이 엉뚱한 예약으로 갔다.
+   제어 화면이 고른 예약 번호(__caroCtrlIdxBook)를 같이 기억해 두고, 목록이 바뀔 때마다 그 예약의 새 위치로 맞춘다. 목록에서 사라졌으면 -1 로 비운다. */
+function caroSyncCtrlIdx(){
+  try{
+    if(!(ctrlResIdx>=0)) return;
+    var bk=window.__caroCtrlIdxBook; if(!bk) return;
+    var rs=window.myReservations||[];
+    if(rs[ctrlResIdx] && rs[ctrlResIdx].bookNo===bk) return;
+    for(var i=0;i<rs.length;i++){ if(rs[i] && rs[i].bookNo===bk){ ctrlResIdx=i; return; } }
+    ctrlResIdx=-1;
+  }catch(e){}
+}
+window.caroSyncCtrlIdx=caroSyncCtrlIdx;
 var ctrlPhotoOpen=false;
 /* ─────────────────────────────────────────────
    디바이스 ↔ 차량 매핑 (하드코딩 제거 · 자동 해석)
@@ -3325,10 +3436,10 @@ function devRenderCarOverview(){
     var fuel=getFuelLevel(car.id);
     var row=document.createElement('div'); row.className='dev-row'; row.style.flexWrap='wrap'; row.style.gap='4px';
     row.innerHTML=
-      '<img src="'+car.img+'" style="width:44px;height:34px;object-fit:contain;border-radius:14px;background:#1a2030;flex-shrink:0;"/>'+
+      '<img src="'+_CE(car.img)+'" style="width:44px;height:34px;object-fit:contain;border-radius:14px;background:#1a2030;flex-shrink:0;"/>'+
       '<div style="flex:1;min-width:80px;">'+
-        '<div style="font-size:.8rem;color:rgba(180,220,255,.85);font-weight:600;">'+car.name+'</div>'+
-        '<div style="font-size:.68rem;color:rgba(91,200,255,.5);">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h · '+(car.fuel||'')+'</div>'+
+        '<div style="font-size:.8rem;color:rgba(180,220,255,.85);font-weight:600;">'+_CE(car.name)+'</div>'+
+        '<div style="font-size:.68rem;color:rgba(91,200,255,.5);">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h · '+_CE(car.fuel||'')+'</div>'+
         fuelBar(fuel)+
       '</div>'+
       '<span class="dev-status-badge '+sc+'">'+status+'</span>';
@@ -3343,10 +3454,10 @@ function devRenderBlOverview(){
   BL_CARS.forEach(function(car){
     var row=document.createElement('div'); row.className='dev-row'; row.style.flexWrap='wrap'; row.style.gap='4px';
     row.innerHTML=
-      '<img src="'+car.img+'" style="width:44px;height:34px;object-fit:contain;border-radius:14px;background:#1a1c20;flex-shrink:0;"/>'+
+      '<img src="'+_CE(car.img)+'" style="width:44px;height:34px;object-fit:contain;border-radius:14px;background:#1a1c20;flex-shrink:0;"/>'+
       '<div style="flex:1;min-width:80px;">'+
-        '<div style="font-size:.8rem;color:rgba(200,169,110,.85);font-weight:600;">'+car.name+'</div>'+
-        '<div style="font-size:.68rem;color:rgba(200,169,110,.4);">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h · '+car.area+'</div>'+
+        '<div style="font-size:.8rem;color:rgba(200,169,110,.85);font-weight:600;">'+_CE(car.name)+'</div>'+
+        '<div style="font-size:.68rem;color:rgba(200,169,110,.4);">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h · '+_CE(car.area||'')+'</div>'+
       '</div>'+
       '<span class="dev-status-badge dev-status-ok">운영중</span>';
     list.appendChild(row);
@@ -3613,8 +3724,8 @@ function devRenderCarDeleteList(){
           '<input type="checkbox" '+(chk?'checked':'')+' onchange="devToggleDelCheck('+car.id+',\'normal\')"/>'+
           '<span class="dev-del-chk-box"></span>'+
         '</label>'+
-        '<img src="'+car.img+'" style="width:34px;height:26px;object-fit:contain;border-radius:14px;background:#1a2030;flex-shrink:0;"/>'+
-        '<span class="dev-label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+car.name+'</span>'+
+        '<img src="'+_CE(car.img)+'" style="width:34px;height:26px;object-fit:contain;border-radius:14px;background:#1a2030;flex-shrink:0;"/>'+
+        '<span class="dev-label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_CE(car.name)+'</span>'+
         '<span style="font-size:.68rem;color:rgba(91,200,255,.4);flex-shrink:0;">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h</span>';
       list.appendChild(row);
     });
@@ -3639,8 +3750,8 @@ function devRenderCarDeleteList(){
           '<input type="checkbox" '+(chk?'checked':'')+' onchange="devToggleDelCheck(\''+car.id+'\',\'bl\')"/>'+
           '<span class="dev-del-chk-box"></span>'+
         '</label>'+
-        '<img src="'+car.img+'" style="width:34px;height:26px;object-fit:contain;border-radius:14px;background:#1a1c20;flex-shrink:0;"/>'+
-        '<span class="dev-label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(200,169,110,.85);">'+car.name+'</span>'+
+        '<img src="'+_CE(car.img)+'" style="width:34px;height:26px;object-fit:contain;border-radius:14px;background:#1a1c20;flex-shrink:0;"/>'+
+        '<span class="dev-label" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(200,169,110,.85);">'+_CE(car.name)+'</span>'+
         '<span style="font-size:.68rem;color:rgba(200,169,110,.4);flex-shrink:0;">'+(Number(car.pricePerHour)||0).toLocaleString()+'원/h</span>';
       blList.appendChild(row);
     });
@@ -3699,7 +3810,7 @@ function devRenderCarStatusList(){
     var statusTxt=isDisabled?'점검 중':(car.status==='available'?'이용 가능':'이용 중');
     var row=document.createElement('div'); row.className='dev-row';
     row.innerHTML=
-      '<span class="dev-label" style="flex:1;">'+car.name+'</span>'+
+      '<span class="dev-label" style="flex:1;">'+_CE(car.name)+'</span>'+
       '<span class="dev-status-badge dev-status-'+status+'">'+statusTxt+'</span>'+
       '<button class="dev-btn '+(isDisabled?'dev-btn-primary':'dev-btn-danger')+'" onclick="devToggleCarStatus('+car.id+')">'+(isDisabled?'✅ 복구':'🚫 사용 불가')+'</button>';
     list.appendChild(row);
@@ -3744,7 +3855,7 @@ function devRenderSwapDropdowns(){
   carSel.innerHTML='<option value="">변경할 차량 선택</option>';
   CARS_DATA.forEach(function(c){
     var ok=c.status==='available'&&!c.devDisabled;
-    if(ok) carSel.innerHTML+='<option value="'+c.id+'">'+c.name+'</option>';
+    if(ok) carSel.innerHTML+='<option value="'+_CE(c.id)+'">'+_CE(c.name)+'</option>';
   });
 }
 function devSwapCar(){
@@ -3780,8 +3891,8 @@ function devRenderPriceList(){
     var row=document.createElement('div'); row.className='dev-row';
     row.innerHTML=
       '<div style="flex:1;min-width:0;">'+
-        '<div style="font-size:.78rem;color:rgba(180,220,255,.85);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+car.name+'</div>'+
-        '<div style="font-size:.64rem;color:rgba(91,200,255,.4);">'+car.fuel+(car.fuel==='전기'?' · 전기차':' · 유류')+'</div>'+
+        '<div style="font-size:.78rem;color:rgba(180,220,255,.85);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_CE(car.name)+'</div>'+
+        '<div style="font-size:.64rem;color:rgba(91,200,255,.4);">'+_CE(car.fuel||'')+(car.fuel==='전기'?' · 전기차':' · 유류')+'</div>'+
       '</div>'+
       '<input class="dev-input" id="dev-price-'+car.id+'" type="number" value="'+car.pricePerHour+'" style="width:70px;flex:none;text-align:center;" placeholder="원/h"/>'+
       '<input class="dev-input" id="dev-km-'+car.id+'" type="number" value="'+(car.kmRate||0)+'" style="width:58px;flex:none;text-align:center;" placeholder="원/km" '+(car.fuel!=='전기'?'disabled style="width:58px;flex:none;text-align:center;opacity:.35;"':'')+'/>';
@@ -3797,8 +3908,8 @@ function devRenderPriceList(){
     var row=document.createElement('div'); row.className='dev-row';
     row.innerHTML=
       '<div style="flex:1;min-width:0;">'+
-        '<div style="font-size:.78rem;color:rgba(200,169,110,.85);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+car.name+'</div>'+
-        '<div style="font-size:.64rem;color:rgba(200,169,110,.4);">'+car.fuel+' · 카로 더 블랙</div>'+
+        '<div style="font-size:.78rem;color:rgba(200,169,110,.85);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+_CE(car.name)+'</div>'+
+        '<div style="font-size:.64rem;color:rgba(200,169,110,.4);">'+_CE(car.fuel||'')+' · 카로 더 블랙</div>'+
       '</div>'+
       '<input class="dev-input" id="dev-bl-price-'+i+'" type="number" value="'+car.pricePerHour+'" style="width:70px;flex:none;text-align:center;" placeholder="원/h"/>'+
       '<span style="width:58px;flex:none;text-align:center;font-size:.64rem;color:rgba(91,200,255,.3);">—</span>';
@@ -3902,7 +4013,7 @@ function devRenderNoticeList(){
   NOTICES.forEach(function(n,i){
     var row=document.createElement('div'); row.className='dev-row'; row.style.flexWrap='wrap';row.style.gap='6px';
     row.innerHTML=
-      '<input class="dev-input" id="dev-notice-title-'+i+'" value="'+n.title+'" style="flex:1;"/>'+
+      '<input class="dev-input" id="dev-notice-title-'+i+'" value="'+_CE(n.title)+'" style="flex:1;"/>'+
       '<button class="dev-btn dev-btn-primary" onclick="devSaveNotice('+i+')">저장</button>'+
       '<button class="dev-btn dev-btn-danger" onclick="devDeleteNotice('+i+')">삭제</button>';
     list.appendChild(row);
@@ -3945,7 +4056,7 @@ function devRenderEventList(){
   EVENT_DETAILS.forEach(function(ev,i){
     var row=document.createElement('div'); row.className='dev-row'; row.style.flexWrap='wrap';row.style.gap='6px';
     row.innerHTML=
-      '<input class="dev-input" id="dev-ev-title-'+i+'" value="'+ev.title+'" style="flex:1;"/>'+
+      '<input class="dev-input" id="dev-ev-title-'+i+'" value="'+_CE(ev.title)+'" style="flex:1;"/>'+
       '<input class="dev-input" id="dev-ev-period-'+i+'" value="'+(ev.period||'')+'" placeholder="기간" style="width:120px;flex:none;"/>'+
       '<button class="dev-btn dev-btn-primary" onclick="devSaveEvent('+i+')">저장</button>'+
       '<button class="dev-btn dev-btn-danger" onclick="devDeleteEvent('+i+')">삭제</button>';
@@ -4061,10 +4172,15 @@ function openHomeCtrl(){
         } else if(!rActive&&!prevActive&&r.start<activeRes.start){
                   /* 둘 다 미래면 더 가까운 예약 우선 */
                   activeRes=r; activeIdx=i;
+                } else if(rActive&&prevActive&&r.start<activeRes.start){
+                  /* ★[v110.109] 둘 다 지금 이용 중이면 먼저 시작한 예약 우선 — 열기 제한(customer-redesign usable)과 같은 기준.
+                     예전엔 목록 맨 앞(나중에 시작한 것)이 골라져, 제한이 보는 예약과 제어 화면이 다루는 예약이 서로 달랐다 */
+                  activeRes=r; activeIdx=i;
                 }
       }
     });
   ctrlResIdx=activeIdx;
+  window.__caroCtrlIdxBook=(activeIdx>=0&&myReservations[activeIdx])?myReservations[activeIdx].bookNo:null;   /* ★[v110.109] 이 위치가 가리키는 예약 번호 */
 
   var carName=document.getElementById('home-ctrl-car-name');
   var park=document.getElementById('home-ctrl-park');
@@ -4094,7 +4210,8 @@ function openHomeCtrl(){
         var minsToStart=(activeRes.start-now)/60000;
         var showCarNum=minsToStart<=10 && activeRes.car.carNumber;
         if(showCarNum && carName){
-          carName.innerHTML=name+'<br><span style="font-size:.85rem;color:#1a6cff;font-weight:700;letter-spacing:.05em;">🚗 '+activeRes.car.carNumber+'</span>';
+          /* ★[v110.109] 차량 이름·번호는 '데이터' — HTML 로 그대로 붙이면 이름에 <, & 가 들어 있을 때 화면이 깨지거나 코드가 실행된다(예전엔 name 을 그대로 붙였다) */
+          carName.innerHTML=_CE(name)+'<br><span style="font-size:.85rem;color:#1a6cff;font-weight:700;letter-spacing:.05em;">🚗 '+_CE(activeRes.car.carNumber)+'</span>';
         }
     /* ★[23차] 주차 위치는 꾸며내지 않는다 — 차량의 거점/구역 정보가 있을 때만 표시 */
     var pkText=(activeRes.car&&(activeRes.car.zone||activeRes.car.station||activeRes.car.location))||'지정 주차구역 (예약 상세·안내 참조)';
@@ -4194,7 +4311,7 @@ function openExtendSheet(){
   /* 안내 정보 */
   var info=document.getElementById('ext-info');
   if(info){
-    if(car) info.innerHTML='<strong>'+getCarName(car)+'</strong> · 대여 '+carRate.toLocaleString()+'원/h · 보험 '+insRate.toLocaleString()+'원/h';
+    if(car) info.innerHTML='<strong>'+_CE(getCarName(car))+'</strong> · 대여 '+carRate.toLocaleString()+'원/h · 보험 '+insRate.toLocaleString()+'원/h';
     else info.textContent='예약 정보를 불러올 수 없습니다.';
   }
   /* 옵션 그리드 생성 */
@@ -4697,13 +4814,13 @@ function openResDetail(idx){
   var parkInfo=(r.car&&(r.car.zone||r.car.station||r.car.location))||'지정 주차구역';
   body.innerHTML=
     /* 차량 사진 */
-    '<img style="width:100%;height:130px;object-fit:contain;border-radius:14px;margin-bottom:12px;background:#dde2ea;" src="'+r.car.img+'" alt="'+getCarName(r.car)+'"/>'+
+    '<img style="width:100%;height:130px;object-fit:contain;border-radius:14px;margin-bottom:12px;background:#dde2ea;" src="'+_CE(r.car.img)+'" alt="'+_CE(getCarName(r.car))+'"/>'+
     /* 기본 정보 */
     '<div style="background:rgba(240,244,250,.7);border-radius:14px;padding:12px 14px;margin-bottom:10px;">'+
       '<div style="font-size:.7rem;font-weight:700;color:var(--text-m);letter-spacing:.08em;margin-bottom:8px;">기본 정보</div>'+
       '<div style="display:flex;flex-direction:column;gap:5px;font-size:.82rem;">'+
-        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">예약번호</span><strong>'+r.bookNo+'</strong></div>'+
-        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">차량</span><span>'+getCarName(r.car)+'</span></div>'+
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">예약번호</span><strong>'+_CE(r.bookNo)+'</strong></div>'+
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">차량</span><span>'+_CE(getCarName(r.car))+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">대여</span><span>'+fmtDT(r.start)+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">반납</span><span>'+fmtDT(r.end)+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">이용 시간</span><span>'+r.hrs+'시간</span></div>'+
@@ -4713,7 +4830,7 @@ function openResDetail(idx){
     /* 차량 위치 */
     '<div style="background:rgba(240,244,250,.7);border-radius:14px;padding:12px 14px;margin-bottom:10px;">'+
       '<div style="font-size:.7rem;font-weight:700;color:var(--text-m);letter-spacing:.08em;margin-bottom:8px;">차량 위치</div>'+
-      '<div style="font-size:.86rem;font-weight:700;">🅿 '+parkInfo+'</div>'+
+      '<div style="font-size:.86rem;font-weight:700;">🅿 '+_CE(parkInfo)+'</div>'+
     '</div>'+
     /* 연료량 */
     '<div style="background:rgba(240,244,250,.7);border-radius:14px;padding:12px 14px;margin-bottom:10px;">'+
@@ -4728,8 +4845,8 @@ function openResDetail(idx){
     /* 면책 상품 */
     '<div style="background:rgba(240,244,250,.7);border-radius:14px;padding:12px 14px;margin-bottom:10px;">'+
       '<div style="font-size:.7rem;font-weight:700;color:var(--text-m);letter-spacing:.08em;margin-bottom:8px;">보험 약관</div>'+
-      '<div style="font-size:.85rem;font-weight:700;margin-bottom:5px;">'+insName+'</div>'+
-      '<div style="font-size:.78rem;color:var(--text-2);line-height:1.6;">'+insDesc+'</div>'+
+      '<div style="font-size:.85rem;font-weight:700;margin-bottom:5px;">'+_CE(insName)+'</div>'+
+      '<div style="font-size:.78rem;color:var(--text-2);line-height:1.6;">'+_CE(insDesc)+'</div>'+
     '</div>'+
     /* 취소 버튼 */
     (function(){
@@ -4769,6 +4886,17 @@ function getRefundPolicy(diffMin, total){
   return {pct:pct, label:label, note:note, amt:amt};
 }
 
+/* ★[v110.109] 취소 확인 창은 창을 연 때의 '위치 번호'가 아니라 창에 보인 예약 번호로 대상을 다시 찾는다.
+   예전엔 확인을 누를 때 그 위치에 있는 예약을 취소해서, 창을 연 뒤 목록이 바뀌면(새 예약 · 다른 예약 취소) 보지 못한 다른 예약이 취소 요청됐다. 목록에 없으면 -1 */
+function caroCancelIdx(idx){
+  try{
+    var bk=window.__caroCancelBook; if(!bk) return idx;
+    var rs=window.myReservations||[];
+    for(var i=0;i<rs.length;i++){ if(rs[i]&&rs[i].bookNo===bk) return i; }
+    return -1;
+  }catch(e){ return idx; }
+}
+window.caroCancelIdx=caroCancelIdx;
 function cancelReservation(idx){
   var r=myReservations[idx]; if(!r||r.returned) return;
   var photoBtn=document.getElementById('ctrl-photo-toggle');
@@ -4780,14 +4908,14 @@ function cancelReservation(idx){
   if(now.getTime() > startTime.getTime()+20*60000){ showToast('대여 시작 20분이 지나 예약을 취소할 수 없어요. 이용을 마치려면 반납해 주세요.'); return; }
   var diffMin=(startTime.getTime()-now.getTime())/60000;
   var pol=getRefundPolicy(diffMin, r.total);
-  cancelTargetIdx=idx;
+  cancelTargetIdx=idx; window.__caroCancelBook=r.bookNo;   /* ★[v110.109] 창에 보인 예약 번호 */
   var el=document.getElementById('cancel-confirm-content'); if(!el) return;
   var refundStr=pol.pct>0?pol.amt.toLocaleString()+'원 ('+pol.pct+'%)':'환불 없음';
   var btnColor=pol.pct===100?'#1d7a3a':pol.pct>=70?'#1d7a3a':pol.pct>=30?'#9a6a00':'#b23a3a';
   el.innerHTML=
     '<div style="margin-bottom:14px;">'+
-      '<div style="font-size:.84rem;font-weight:700;color:var(--text-1);margin-bottom:4px;">'+r.bookNo+'</div>'+
-      '<div style="font-size:.82rem;color:var(--text-2);">'+getCarName(r.car)+' · '+fmtDT(r.start)+'</div>'+
+      '<div style="font-size:.84rem;font-weight:700;color:var(--text-1);margin-bottom:4px;">'+_CE(r.bookNo)+'</div>'+
+      '<div style="font-size:.82rem;color:var(--text-2);">'+_CE(getCarName(r.car))+' · '+fmtDT(r.start)+'</div>'+
     '</div>'+
     '<div style="background:rgba(0,0,0,.04);border-radius:var(--r);padding:12px 14px;margin-bottom:12px;font-size:.76rem;line-height:2;">'+
       '<div style="font-weight:700;color:var(--text-1);margin-bottom:6px;font-size:.8rem;">환불 정책</div>'+
@@ -4839,8 +4967,8 @@ function onCancelAgreeChange(){
 window.onCancelAgreeChange=onCancelAgreeChange;
 
 function doConfirmCancel(){
-  var idx=cancelTargetIdx;
-  var r=myReservations[idx]; if(!r) return;
+  var idx=caroCancelIdx(cancelTargetIdx);   /* ★[v110.109] 창에 보인 예약 번호로 다시 찾기 */
+  var r=myReservations[idx]; if(!r){ cancelTargetIdx=-1; window.__caroCancelBook=null; return; }
   var now=new Date();
   var diffMin=(r.start.getTime()-now.getTime())/60000;
   var pol=getRefundPolicy(diffMin, r.total);
@@ -4852,7 +4980,8 @@ function doConfirmCancel(){
     status:'cancelled'
   });
   myReservations.splice(idx,1);
-  cancelTargetIdx=-1;
+  try{ caroSyncCtrlIdx(); }catch(e){}   /* ★[v110.109] 지운 만큼 위치가 밀린 제어 화면 번호를 맞춘다 */
+  cancelTargetIdx=-1; window.__caroCancelBook=null;
   closeModal('cancel-confirm-modal');
   closeModal('res-detail-modal');
   renderMyReservations(); renderCars(); updateMapMarkers();
@@ -4888,10 +5017,11 @@ function renderBLCars(){
     /* ★[v110.96] 운영 관리에서 등록한 블랙 차는 options · area · fuel · nameen 이 없어 car.options.replace 에서 멈추고 목록이 통째로 안 그려졌다 */
     var carName=_E((currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name)||car.name||'');
     var fuelIcon=car.fuel==='전기'?'⚡':'⛽';
+    var rawCar=car;   /* ★[v110.109] 상세 창에는 이스케이프 전 원본을 넘긴다 — 상세 창이 직접 이스케이프하므로(두 번 하면 & 가 &amp;amp; 로 보인다) */
     car=Object.assign({}, car, { options:_E(car.options||''), area:_E(car.area||car.place||car.zone||''), fuel:_E(car.fuel||'') });
     var div=document.createElement('div'); div.className='bl-car-card';
     div.innerHTML=
-      '<img class="bl-car-img" src="'+car.img+'" alt="'+carName+'"/>'+
+      '<img class="bl-car-img" src="'+_E(car.img)+'" alt="'+carName+'"/>'+   /* ★[v110.109] 사진 주소도 '데이터' — 따옴표가 들어 있으면 속성이 끊겨 다른 태그가 붙는다 */
       '<div class="bl-car-info">'+
         '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">'+
           '<div class="bl-car-name">'+carName+'</div>'+
@@ -4904,7 +5034,7 @@ function renderBLCars(){
         '</div>'+
         '<button class="bl-rent-btn" onclick="event.stopPropagation();selectBlCar(\''+car.id+'\')">예약하기</button>'+
       '</div>';
-    div.onclick=function(e){ if(!e.target.classList.contains('bl-rent-btn')) openBLDetail(car); };
+    div.onclick=function(e){ if(!e.target.classList.contains('bl-rent-btn')) openBLDetail(rawCar); };
     list.appendChild(div);
   });
 }
@@ -4930,11 +5060,11 @@ function openBLDetail(car){
   var content=document.getElementById('bl-detail-content'); if(!content) return;
   content.innerHTML=
     '<div class="form-container">'+
-      '<img style="width:100%;height:140px;object-fit:cover;border-radius:14px;margin-bottom:16px;" src="'+car.img+'" alt="'+car.name+'"/>'+
-      '<div style="font-family:var(--font-brand);font-size:1.2rem;font-weight:500;letter-spacing:.08em;color:var(--text-1);margin-bottom:8px;">'+(currentLang==='en'?car.nameen:currentLang==='ja'?car.nameja:currentLang==='zh'?car.namezh:car.name)+'</div>'+
-      '<div style="font-size:.78rem;color:var(--text-m);margin-bottom:14px;">'+( car.fuel==='전기'?'⚡':'⛽')+' '+car.fuel+' · 📍 '+car.area+'</div>'+
+      '<img style="width:100%;height:140px;object-fit:cover;border-radius:14px;margin-bottom:16px;" src="'+_CE(car.img)+'" alt="'+_CE(car.name)+'"/>'+
+      '<div style="font-family:var(--font-brand);font-size:1.2rem;font-weight:500;letter-spacing:.08em;color:var(--text-1);margin-bottom:8px;">'+_CE(getCarName(car))+'</div>'+
+      '<div style="font-size:.78rem;color:var(--text-m);margin-bottom:14px;">'+( car.fuel==='전기'?'⚡':'⛽')+' '+_CE(car.fuel||'')+' · 📍 '+_CE(car.area||car.place||car.zone||'')+'</div>'+
       '<div style="font-size:.82rem;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">차량 옵션</div>'+
-      '<div style="font-size:.84rem;color:var(--text-2);line-height:1.9;">'+car.options.replace(/\n/g,'<br>')+'</div>'+
+      '<div style="font-size:.84rem;color:var(--text-2);line-height:1.9;">'+_CE(car.options||'').replace(/\n/g,'<br>')+'</div>'+
       '<div style="margin-top:16px;padding:14px;background:rgba(24,25,28,.06);border-radius:14px;display:flex;justify-content:space-between;align-items:center;">'+
         '<span style="font-size:.82rem;color:var(--text-m);">대여 가격</span>'+
         '<span style="font-size:1.1rem;font-weight:700;color:var(--accent);">'+(Number(car.pricePerHour)||0).toLocaleString()+'원 / h</span>'+
@@ -5036,7 +5166,7 @@ function renderSavedCards(){
     savedCards.forEach(function(c,i){
       var row=document.createElement('div'); row.className='mp-saved-card';
       row.innerHTML=
-        '<div><div class="mp-card-num">'+c.alias+' •••• '+c.last4+'</div><div class="mp-card-exp">'+c.exp+'</div></div>'+
+        '<div><div class="mp-card-num">'+_CE(c.alias)+' •••• '+_CE(c.last4)+'</div><div class="mp-card-exp">'+_CE(c.exp)+'</div></div>'+
         '<button class="mp-card-del" onclick="deleteCard('+i+')">삭제</button>';
       container.appendChild(row);
     });
@@ -5069,8 +5199,10 @@ function saveCard(){
   var num=val('ac-num'), exp=val('ac-exp'), cvc=val('ac-cvc'), alias=val('ac-name');
   if(!num||!caroCardOk(num)){ showToast('카드 번호를 올바르게 입력해 주세요. (일반 16자리 / AMEX 15자리)'); return; }
   if(!exp){ showToast('유효기간을 입력해 주세요.'); return; }
+  if(!caroCardExpOk(exp)){ showToast('유효기간을 올바르게 입력해 주세요. (월 / 연도 2자리, 예: 12 / 28)'); return; }
+  { var _ed=exp.replace(/\D/g,''); exp=_ed.slice(0,2)+' / '+_ed.slice(2); }   /* 12/28 · 1228 · 12 / 28 어느 모양이든 '12 / 28' 로 맞춘다 */
   if(!cvc||cvc.length<3){ showToast('CVC를 입력해 주세요.'); return; }
-  var last4=num.replace(/\s/g,'').slice(-4);
+  var last4=num.replace(/\D/g,'').slice(-4);
   var list=caroCardsAll();
   if(list.some(function(c){ return String(c.last4)===last4 && String(c.exp||'')===String(exp); })){ showToast('이미 등록된 카드입니다.'); return; }
   list.push({ id:Date.now(), bank:'카드', last4:last4, exp:exp, alias:alias||('카드 ****'+last4), isDefault:!list.length });
@@ -5205,33 +5337,10 @@ function openPassAuth(){
     return;
   }
 
-  /* 인증번호 6자리 생성 — ※ 개발용. 실서비스 전에는 반드시 CARO_AUTH_CONFIG.phoneAuth 를 켤 것 */
-  window._smsCode = String(Math.floor(100000 + Math.random() * 900000));
-  window._smsExpire = Date.now() + 3 * 60 * 1000; /* 3분 */
-  window._smsVerifiedPhone = val('su-phone');
-
-  /* 모달 열기 → 발송 중 표시 */
-  var modal = document.getElementById('pass-auth-modal');
-  if(modal) modal.style.display = 'flex';
-  var spinner = document.getElementById('pass-spinner');
-  var completeBtn = document.getElementById('pass-modal-complete-btn');
-  var successIcon = document.getElementById('pass-success-icon');
-  var msg = document.getElementById('pass-modal-msg');
-  if(spinner) spinner.style.display = 'block';
-  if(completeBtn) completeBtn.style.display = 'none';
-  if(successIcon) successIcon.style.display = 'none';
-  if(msg) msg.innerHTML = '📱 인증번호를 발송 중입니다...';
-
- /* 개발 모드 — 화면에 코드 표시 */
-   if(spinner) spinner.style.display = 'none';
-   if(msg) msg.innerHTML =
-     '📱 인증번호: <strong style="font-size:1.8rem;letter-spacing:.3em;color:#18191c;">' +
-     window._smsCode + '</strong><br>' +
-     '<span style="font-size:.74rem;color:#888;">화면의 번호를 입력해 주세요</span>';
-   var inputArea = document.getElementById('sms-input-area');
-   if(inputArea) inputArea.style.display='block';
-   _startSmsTimer();
- }
+  /* ★v110.107 예전에는 여기서 6자리 인증번호를 만들어 화면에 그대로 보여 주는 개발용 코드가 있었다. 실서비스에서 이 줄에 닿는 일은 없어야 하므로
+     (본인인증이 켜져 있는데 시작 함수가 없는 경우) 가짜 번호를 만들지 않고 안내만 한다. */
+  showToast('본인인증을 시작할 수 없습니다. 앱을 새로 고친 뒤 다시 시도해 주세요.');
+}
 
 
 /* SMS 타이머 */
@@ -5400,11 +5509,8 @@ function switchTab(tab){
   if(panel) panel.classList.add('active');
 }
 function sendVerifyCode(rowId){
-  var row=document.getElementById(rowId); if(!row){ showToast('입력란을 찾을 수 없습니다.'); return; }
-  row.style.display='block';
-  var timerKey='timer-'+rowId.replace(/-/g,'_');
-  startTimer(rowId==='find-phone-code'?'timer-find-id':rowId==='find-pw-code'?'timer-find-pw':'timer-su');
-  showToast('인증번호가 발송되었습니다. (데모: 123456)');
+  /* ★v110.107 예전 데모 — 실제로 보내지 않으면서 '발송되었습니다 (데모: 123456)' 라고 알리던 함수. 이 화면에서는 호출되지 않으며, 호출되더라도 거짓 안내를 하지 않는다 */
+  showToast('휴대폰 인증번호 발송은 지원하지 않습니다. 비밀번호는 이메일로 재설정해 주세요.');
 }
 function startTimer(timerId){
   var el=document.getElementById(timerId); if(!el) return;
@@ -5457,7 +5563,7 @@ function loadUserData(uid){
     return;
   }
   /* 🔒 보안: 계정 전환 시 이전 계정 데이터를 먼저 완전 초기화(빈 계정이어도 남지 않도록) */
-  myReservations=[]; cancelledHistory=[]; savedCards=[];
+  myReservations=[]; cancelledHistory=[]; savedCards=[]; try{ caroSyncCtrlIdx(); }catch(e){}
   var key='caro_data_'+uid;
   try{
     var raw=localStorage.getItem(key);
@@ -5573,13 +5679,13 @@ function renderUsageHistory(){
     var card=document.createElement('div'); card.className='my-res-card';
     card.innerHTML=
       '<div class="my-res-header">'+
-        '<span class="my-res-no">'+r.bookNo+'</span>'+
+        '<span class="my-res-no">'+_CE(r.bookNo)+'</span>'+
         '<span class="my-res-status" style="background:'+st.bg+';color:'+st.color+'">'+st.label+'</span>'+
       '</div>'+
       '<div class="my-res-car-row">'+
-        '<img class="my-res-img" src="'+r.car.img+'" alt="'+getCarName(r.car)+'"/>'+
+        '<img class="my-res-img" src="'+_CE(r.car.img)+'" alt="'+_CE(getCarName(r.car))+'"/>'+
         '<div>'+
-          '<div class="my-res-car-name">'+getCarName(r.car)+'</div>'+
+          '<div class="my-res-car-name">'+_CE(getCarName(r.car))+'</div>'+
           '<div class="my-res-car-sub">'+fmtDT(r.start)+' ~ '+fmtDT(r.end)+'</div>'+
         '</div>'+
       '</div>'+
@@ -5600,16 +5706,16 @@ function openUsageDetail(i){
   var isCancelled=item.status==='cancelled';
   var now=new Date();
   body.innerHTML=
-    '<img style="width:100%;height:120px;object-fit:contain;border-radius:14px;margin-bottom:12px;background:#dde2ea;" src="'+r.car.img+'" alt="'+getCarName(r.car)+'"/>'+
+    '<img style="width:100%;height:120px;object-fit:contain;border-radius:14px;margin-bottom:12px;background:#dde2ea;" src="'+_CE(r.car.img)+'" alt="'+_CE(getCarName(r.car))+'"/>'+
     '<div style="background:rgba(240,244,250,.7);border-radius:14px;padding:12px 14px;margin-bottom:10px;">'+
       '<div style="font-size:.7rem;font-weight:700;color:var(--text-m);margin-bottom:8px;">예약 정보</div>'+
       '<div style="display:flex;flex-direction:column;gap:5px;font-size:.82rem;">'+
-        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">예약번호</span><strong>'+r.bookNo+'</strong></div>'+
-        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">차량</span><span>'+getCarName(r.car)+'</span></div>'+
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">예약번호</span><strong>'+_CE(r.bookNo)+'</strong></div>'+
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">차량</span><span>'+_CE(getCarName(r.car))+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">대여</span><span>'+fmtDT(r.start)+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">반납 예정</span><span>'+fmtDT(r.end)+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">이용 시간</span><span>'+r.hrs+'시간'+(r.extendedMins?' (+'+fmtExtendedMins(r.extendedMins)+' 연장)':'')+'</span></div>'+
-        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">보험</span><span>'+insName+'</span></div>'+
+        '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">보험</span><span>'+_CE(insName)+'</span></div>'+
         '<div style="display:flex;justify-content:space-between;"><span style="color:var(--text-m);">결제 금액</span><strong style="color:var(--accent);">'+r.total.toLocaleString()+'원</strong></div>'+
       '</div>'+
     '</div>'+
@@ -5733,8 +5839,8 @@ function renderPaymentInfoScreen(){
       row.style.cssText='display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);';
       row.innerHTML=
         '<div>'+
-          '<div style="font-size:.88rem;font-weight:700;color:var(--text-1);">'+(card.alias||'카드')+' •••• '+card.last4+'</div>'+
-          '<div style="font-size:.72rem;color:var(--text-m);">'+(card.exp||'')+'</div>'+
+          '<div style="font-size:.88rem;font-weight:700;color:var(--text-1);">'+_CE(card.alias||'카드')+' •••• '+_CE(card.last4)+'</div>'+
+          '<div style="font-size:.72rem;color:var(--text-m);">'+_CE(card.exp||'')+'</div>'+
         '</div>'+
         '<button onclick="deletePICard('+i+')" style="background:none;border:1px solid rgba(178,58,58,.3);color:#b23a3a;padding:5px 10px;border-radius:var(--r);font-size:.76rem;cursor:pointer;font-family:var(--font);">삭제</button>';
       list.appendChild(row);
@@ -5795,7 +5901,7 @@ function openPaySheet(){
     var row=document.createElement('div');
     row.style.cssText='display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid '+(isbl?'rgba(200,169,110,.2)':'var(--border)')+';cursor:pointer;';
     row.onclick=function(){ _selectedPayIdx=i; renderPaySheetSelection(); };
-    row.innerHTML='<div id="pay-radio-'+i+'" style="width:22px;height:22px;border-radius:50%;border:2px solid '+(i===_selectedPayIdx?(isbl?'#c8a96e':'#1a6cff'):'var(--border)')+';background:'+(i===_selectedPayIdx?(isbl?'#c8a96e':'#1a6cff'):'transparent')+';display:flex;align-items:center;justify-content:center;flex-shrink:0;">'+(i===_selectedPayIdx?'<div style="width:8px;height:8px;border-radius:50%;background:#fff;"></div>':'')+'</div><span style="font-size:.95rem;font-weight:600;color:'+(isbl?'rgba(200,169,110,.9)':'var(--text-1)')+';">'+(card.alias||'카드')+' '+card.last4+' / 개인</span>';
+    row.innerHTML='<div id="pay-radio-'+i+'" style="width:22px;height:22px;border-radius:50%;border:2px solid '+(i===_selectedPayIdx?(isbl?'#c8a96e':'#1a6cff'):'var(--border)')+';background:'+(i===_selectedPayIdx?(isbl?'#c8a96e':'#1a6cff'):'transparent')+';display:flex;align-items:center;justify-content:center;flex-shrink:0;">'+(i===_selectedPayIdx?'<div style="width:8px;height:8px;border-radius:50%;background:#fff;"></div>':'')+'</div><span style="font-size:.95rem;font-weight:600;color:'+(isbl?'rgba(200,169,110,.9)':'var(--text-1)')+';">'+_CE(card.alias||'카드')+' '+_CE(card.last4)+' / 개인</span>';
     list.appendChild(row);
   });
   if(!savedCards.length) list.innerHTML='<div style="padding:14px 0;font-size:.86rem;color:'+(isbl?'rgba(200,169,110,.5)':'var(--text-m)')+';">등록된 카드가 없습니다.</div>';
@@ -5871,7 +5977,7 @@ var _backMap = {
 };
 
 window.addEventListener('popstate', function(e) {
-  var active = document.querySelector('.screen.active');
+  var active = _goToPend || document.querySelector('.screen.active:not(.exit)') || document.querySelector('.screen.active');   /* ★[v110.109] 화면 전환 중이면 가려는 새 화면 기준 */
   if (!active) return;
   var target = _backMap[active.id];
   if(active.id==='reservation-screen'){
@@ -6008,6 +6114,17 @@ function getWithdrawnInfo(id){
   }catch(e){return null;}
 }
 
+/* ★[v110.107] 예전 버전이 남겨 둔 탈퇴 백업 정리 — 예약·카드·옛 로컬 계정(비밀번호 해시) 사본을 지우고, 7일 지난 기록은 통째로 지운다.
+   예전엔 탈퇴 뒤 다시 로그인하지 않으면 이 사본이 이 폰에 계속 남았다. */
+(function caroScrubWithdrawBackup(){
+  try{
+    var raw=localStorage.getItem(WITHDRAW_KEY); if(!raw) return;
+    var info=JSON.parse(raw), t=info&&Date.parse(info.withdrawnAt);
+    if(!info||!t||(Date.now()-t)/86400000>7){ localStorage.removeItem(WITHDRAW_KEY); return; }
+    if(info.userData||info.localUserData){ info.userData=null; info.localUserData=null; localStorage.setItem(WITHDRAW_KEY,JSON.stringify(info)); }
+  }catch(e){ try{ localStorage.removeItem(WITHDRAW_KEY); }catch(_){} }
+})();
+
 function openWithdrawal(){
   var chk=document.getElementById('withdraw-agree-chk');
   var box=document.getElementById('withdraw-agree-box');
@@ -6051,33 +6168,44 @@ function confirmWithdrawal(){
   }
   var chk=document.getElementById('withdraw-agree-chk');
   if(!chk||!chk.checked){showToast('동의 체크를 해주세요.');return;}
-  /* 탈퇴 정보 백업 */
+  /* 탈퇴 기록 — ★[v110.107] 아이디·이름·탈퇴 시각만 남긴다.
+     예전엔 예약·카드 캐시와 옛 로컬 계정 기록(비밀번호 해시 포함)을 통째로 복사해 두어, 탈퇴한 뒤에도 이 폰에 남았다.
+     7일 안에 복구하면 예약·카드는 서버에서 다시 받아온다. */
   var info={
     id:userInfo.id, email:userInfo.email, name:userInfo.name,
     withdrawnAt:new Date().toISOString(),
     userData:null, localUserData:null
   };
-  try{var raw=localStorage.getItem('caro_data_'+userInfo.id);if(raw) info.userData=JSON.parse(raw);}catch(e){}
-  try{var db=localLoadUsers();if(db[userInfo.id]) info.localUserData=db[userInfo.id];}catch(e){}
-  /* 탈퇴 기록 저장 */
-  try{localStorage.setItem(WITHDRAW_KEY,JSON.stringify(info));}catch(e){}
-  /* 데이터 삭제 */
-  try{
-    localStorage.removeItem('caro_data_'+userInfo.id);
-    var db2=localLoadUsers(); delete db2[userInfo.id]; localSaveUsers(db2);
-  }catch(e){}
-  /* ★ [v101] 탈퇴 사실을 서버(users/{uid})에도 기록 — 예전엔 이 폰에만 남아 다른 기기·재설치에서 그대로 로그인됐다 */
+  /* ★ [v101] 탈퇴 사실을 서버(users/{uid})에 기록 — 예전엔 이 폰에만 남아 다른 기기·재설치에서 그대로 로그인됐다
+     ★ [v110.107] 서버에 '탈퇴 신청'이 기록된 것을 확인한 '뒤에만' 이 폰의 기록을 지우고 완료라고 알린다.
+        예전엔 서버 기록이 실패해도(인터넷·서버 문제) 조용히 넘어가 '탈퇴 완료'라고 알리고 폰의 데이터만 지웠다.
+        그러면 서버에는 계정이 그대로 남은 채 고객은 탈퇴한 줄 알게 된다. */
   var uidW=userInfo.uid||(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.uid)||'';
-  var srvP=Promise.resolve();
-  if(fbReady()&&uidW){
-    try{ srvP=window.FB_FN.setDoc(window.FB_FN.doc(window.FB_DB,'users',uidW),{withdrawalPending:true, withdrawnAt:info.withdrawnAt},{merge:true}).catch(function(e){ console.warn('탈퇴 기록 실패:',e&&e.code); }); }catch(e){}
-  }
-  closeModal('withdraw-confirm-modal');
-  showToast('탈퇴 완료. 7일 이내 로그인 시 복구 가능합니다.');
-  srvP.then(function(){
+  if(!(fbReady()&&uidW)){ showToast('서버에 연결된 뒤 다시 시도해 주세요. 연결이 안 된 상태에서는 탈퇴가 접수되지 않습니다.'); return; }
+  if(window.__caroWdBusy) return;
+  window.__caroWdBusy=true;
+  var wbtn=document.getElementById('withdraw-confirm-btn'); if(wbtn) wbtn.disabled=true;
+  showToast('탈퇴를 접수하는 중입니다…');
+  var wreq;
+  try{ wreq=caroTimeout(window.FB_FN.setDoc(window.FB_FN.doc(window.FB_DB,'users',uidW),{withdrawalPending:true, withdrawnAt:info.withdrawnAt},{merge:true}), 12000, 'withdraw'); }catch(e){ wreq=Promise.reject(e); }
+  wreq.then(function(){
+    /* 탈퇴 기록 저장 + 이 폰의 개인 기록 삭제 */
+    try{localStorage.setItem(WITHDRAW_KEY,JSON.stringify(info));}catch(e){}
+    try{
+      localStorage.removeItem('caro_data_'+userInfo.id);
+      var db2=localLoadUsers(); delete db2[userInfo.id]; localSaveUsers(db2);
+    }catch(e){}
+    closeModal('withdraw-confirm-modal');
+    showToast('탈퇴 완료. 7일 이내 로그인 시 복구 가능합니다.');
     /* Firebase 로그아웃 (계정 삭제 X — 7일 유예) */
-    if(fbReady()){try{window.FB_FN.signOut(window.FB_AUTH);}catch(e){}}
-    setTimeout(function(){handleLogout();},1200);
+    try{window.FB_FN.signOut(window.FB_AUTH);}catch(e){}
+    setTimeout(function(){ window.__caroWdBusy=false; handleLogout(); },1200);
+  }, function(e){
+    console.warn('탈퇴 기록 실패:',e&&e.code);
+    window.__caroWdBusy=false;
+    var b2=document.getElementById('withdraw-confirm-btn'), c2=document.getElementById('withdraw-agree-chk');
+    if(b2) b2.disabled=!(c2&&c2.checked);
+    showToast('탈퇴 요청을 서버에 전달하지 못했습니다. 인터넷을 확인한 뒤 다시 시도해 주세요. (이 폰의 정보는 그대로입니다)');
   });
 }
 
@@ -6090,7 +6218,7 @@ function checkWithdrawalOnLogin(id, onNormal, onWithdrawn, uidArg){
   var info=getWithdrawnInfo(id);
   if(info){
     var daysDiff=(new Date()-new Date(info.withdrawnAt))/(1000*60*60*24);
-    if(daysDiff>7){ localStorage.removeItem(WITHDRAW_KEY); }
+    if(daysDiff>7){ try{ localStorage.removeItem(WITHDRAW_KEY); }catch(e){} }
     else { onWithdrawn(info,daysDiff); return; }
   }
   /* ★ [v101] 이 폰에 기록이 없어도 서버(users/{uid}.withdrawalPending)를 확인 — 다른 기기·재설치 대응 */
@@ -6162,7 +6290,7 @@ function cancelWithdrawal(){
   /* 데이터 복구 */
   try{if(info.userData) localStorage.setItem('caro_data_'+info.id,JSON.stringify(info.userData));}catch(e){}
   try{if(info.localUserData){var db=localLoadUsers();db[info.id]=info.localUserData;localSaveUsers(db);}}catch(e){}
-  localStorage.removeItem(WITHDRAW_KEY);
+  try{ localStorage.removeItem(WITHDRAW_KEY); }catch(e){}
   /* ★ [v101] 서버 기록도 해제 */
   try{
     var uidC=(window.FB_AUTH&&window.FB_AUTH.currentUser&&window.FB_AUTH.currentUser.uid)||userInfo.uid||(info&&info.uid)||'';
@@ -6305,6 +6433,7 @@ function startCarsListener(){
   if(fsBlUnsub) try{fsBlUnsub();}catch(e){}
   try{
     fsCarsUnsub=fn.onSnapshot(fn.collection(db,FS_CARS_COL),function(snap){
+      __carsRetryN=0;   /* ★[v110.109] 정상으로 받으면 재시도 횟수를 되돌린다 — 안 그러면 오류가 누적 6번 쌓인 뒤로는 차량 목록이 다시 안 살아났다 */
       if(Date.now()-fsLastWriteTime<1000) return;
       var nc=[]; snap.forEach(function(d){ var x=d.data()||{}; if(x.id==null||x.id==='') x.id=d.id; /* ★ 문서 id 보강 */ nc.push(normalizeCarStatus(x)); });
       CARS_DATA=nc;
@@ -6315,6 +6444,7 @@ function startCarsListener(){
       console.log('🔄 일반 차량 수신:',nc.length,'대');
     },function(err){ console.error('차량 리스너 오류:',(err&&err.code)||err); if(window.carsListenerRetry) carsListenerRetry(); });   /* ★ [v101] 오류 시 재시도 (예전엔 조용히 죽어 차량 목록이 비었음) */
     fsBlUnsub=fn.onSnapshot(fn.collection(db,FS_BL_COL),function(snap){
+      __carsRetryN=0;
       if(Date.now()-fsLastWriteTime<1000) return;
       var nb=[]; snap.forEach(function(d){ var x=d.data()||{}; if(x.id==null||x.id==='') x.id=d.id; nb.push(normalizeCarStatus(x)); });
       BL_CARS=nb;
@@ -6548,6 +6678,13 @@ function flushPendingReservations(){
 function syncAllReservationsToFirestore(){ flushPendingReservations(); syncDirtyReservations(); }
 window.syncDirtyReservations=syncDirtyReservations; window.flushPendingReservations=flushPendingReservations;
 
+/* ★[v110.109] 예약 문서에 car 가 없거나 객체가 아니면(손으로 고친 문서 · 옛 데이터) 화면 곳곳의 r.car.img · r.car.id 읽기가 오류를 던져
+   예약 화면 전체가 멈추던 것을 막는다 — 서버가 쓰는 예약은 항상 car 가 있어 정상 흐름은 그대로이고, 빠진 경우에만 빈 차량 정보를 채운다 */
+function caroResCarSafe(c,d){
+  if(c&&typeof c==='object') return c;
+  d=d||{}; var nm=(typeof d.carName==='string'&&d.carName)?d.carName:'';
+  return {id:(d.carId!=null&&d.carId!==''?String(d.carId):null),name:nm||'예약 차량',nameen:nm||'Reserved car',nameja:nm||'予約車両',namezh:nm||'预约车辆',fuel:'',img:'',pricePerHour:0,carNumber:''};
+}
 function startReservationsListener(){
   if(!fbReady()||!userInfo.uid) return;
   var fn=window.FB_FN, db=window.FB_DB;
@@ -6563,7 +6700,7 @@ function startReservationsListener(){
       snap.forEach(function(doc){
         var d=doc.data()||{};
         var res={
-          bookNo:d.bookNo||doc.id, car:d.car, ins:d.ins,
+          bookNo:d.bookNo||doc.id, car:caroResCarSafe(d.car,d), ins:d.ins,
           start:resFromServerDate(d.start), end:resFromServerDate(d.end),
           hrs:d.hrs||0, total:d.total||0,
           billHrs:d.billHrs||0, billedMins:(d.billedMins!=null?Number(d.billedMins):null), biz:d.biz||null, bizAmt:d.bizAmt||0,   /* ★[v110.97] 1일 상한 · 비즈 */
@@ -6591,7 +6728,7 @@ function startReservationsListener(){
         Object.keys(pq).forEach(function(k){
           if(seen[k]||!pq[k]||!pq[k].p) return;
           var p=pq[k].p;
-          var r={ bookNo:p.bookNo, car:p.car, ins:p.ins, start:resFromServerDate(p.start), end:resFromServerDate(p.end),
+          var r={ bookNo:p.bookNo, car:caroResCarSafe(p.car,p), ins:p.ins, start:resFromServerDate(p.start), end:resFromServerDate(p.end),
             hrs:p.hrs||0, total:p.total||0, returned:!!p.returned, returnedAt:resFromServerDate(p.returnedAt),
             extendedMins:p.extendedMins||0, extensionHistory:p.extensionHistory||[], refundPct:p.refundPct||0, refundAmt:p.refundAmt||0,
             cancelledAt:resFromServerDate(p.cancelledAt), status:p.cancelled?'cancelled':'active', _pending:true };
@@ -6601,6 +6738,7 @@ function startReservationsListener(){
       act.sort(function(a,b){return (b.start?b.start.getTime():0)-(a.start?a.start.getTime():0);});
       can.sort(function(a,b){return (b.cancelledAt?b.cancelledAt.getTime():0)-(a.cancelledAt?a.cancelledAt.getTime():0);});
       myReservations=act; cancelledHistory=can;
+      try{ caroSyncCtrlIdx(); }catch(e){}   /* ★[v110.109] 제어 화면이 고른 예약의 새 위치로 */
       window.__caroResFromServer=listenUid;
       try{ window.__caroResBaseline('server'); }catch(e){}
       try{ if(typeof _origSaveUserData==='function') _origSaveUserData(); }catch(e){}   /* 로컬 캐시 = 서버 상태 */
@@ -6646,7 +6784,7 @@ document.addEventListener('DOMContentLoaded',function(){
       if(userInfo.uid!==user.uid){ window.__caroResFromServer=null; }
       /* 이 기기에서 직전에 '다른' 계정이 로그인돼 있었다면 그 계정의 로컬 데이터를 먼저 비운다 (계정 간 섞임 방지) */
       var lastUid=null; try{ lastUid=localStorage.getItem('caro_last_uid'); }catch(e){}
-      if(lastUid && lastUid!==user.uid){ console.log('👤 다른 계정 로그인 감지 → 이전 계정 로컬 데이터 정리'); caroClearUserLocal(null); myReservations=[]; cancelledHistory=[]; savedCards=[]; }
+      if(lastUid && lastUid!==user.uid){ console.log('👤 다른 계정 로그인 감지 → 이전 계정 로컬 데이터 정리'); caroClearUserLocal(null); myReservations=[]; cancelledHistory=[]; savedCards=[]; try{ caroSyncCtrlIdx(); }catch(e){} }
       try{ localStorage.setItem('caro_last_uid', user.uid); }catch(e){}
       userInfo.uid=user.uid;
       console.log('🔐 인증됨 — 예약 동기화 시작');
@@ -8764,11 +8902,14 @@ window.devUploadAllCars=function(){
     var modal = document.getElementById('cs-success-modal');
     modal.style.display = 'flex';
     modal.classList.add('active');
+    /* ★[v110.107] 다른 팝업 창처럼 'open' 이 있어야 아래에서 올라와 눌린다. 없으면 창이 화면 밖에 그대로 있어 접수 완료 창이 안 보였다 */
+    modal.classList.add('open');
   }
   function csCloseSuccess() {
     var modal = document.getElementById('cs-success-modal');
     modal.style.display = 'none';
     modal.classList.remove('active');
+    modal.classList.remove('open');
     if (typeof goTo === 'function') goTo('cs-screen');
   }
 
@@ -9333,10 +9474,10 @@ window.devUploadAllCars=function(){
         html += `
           <div class="apd-card-item ${c.isDefault?'default':''}">
             <div class="apd-card-left">
-              <div class="apd-card-icon">${(c.bank||c.brand||'CARD')}</div>
+              <div class="apd-card-icon">${_CE(c.bank||c.brand||'CARD')}</div>
               <div>
-                <div class="apd-card-num">**** **** **** ${c.last4} ${c.isDefault?'<span class="apd-card-default-badge">DEFAULT</span>':''}</div>
-                <div class="apd-card-alias">${(c.alias||('카드 ****'+(c.last4||'')))}</div>
+                <div class="apd-card-num">**** **** **** ${_CE(c.last4)} ${c.isDefault?'<span class="apd-card-default-badge">DEFAULT</span>':''}</div>
+                <div class="apd-card-alias">${_CE(c.alias||('카드 ****'+(c.last4||'')))}</div>
               </div>
             </div>
             <button class="apd-sns-btn" data-card-del="${c.id}">삭제</button>
@@ -9530,10 +9671,10 @@ window.devUploadAllCars=function(){
       items.forEach(it => {
         html += `
           <div class="apd-unpaid-item">
-            <div class="apd-unpaid-title">${it.title}</div>
-            <div class="apd-unpaid-date">${it.date}</div>
-            <div class="apd-unpaid-amount">${it.amount.toLocaleString()}원</div>
-            <button class="apd-btn apd-btn-primary" data-pay="${it.id}">지금 결제</button>
+            <div class="apd-unpaid-title">${_CE(it.title)}</div>
+            <div class="apd-unpaid-date">${_CE(it.date)}</div>
+            <div class="apd-unpaid-amount">${(Number(it.amount)||0).toLocaleString()}원</div>
+            <button class="apd-btn apd-btn-primary" data-pay="${_CE(it.id)}">지금 결제</button>
           </div>
         `;
       });
@@ -9555,13 +9696,10 @@ window.devUploadAllCars=function(){
   function bindUnpaid(){
     document.querySelectorAll('[data-pay]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.pay;
-        if(!confirm('이 항목을 결제하시겠습니까?')) return;
-        let items = STORE.get('unpaid', []);
-        items = items.filter(x => String(x.id) !== String(id));
-        STORE.set('unpaid', items);
-        toast('결제가 완료되었습니다');
-        openMpDetail('미결제 내역');
+        /* ★[v110.109] 예전엔 결제 없이 목록에서만 지우고 "결제가 완료되었습니다"라고 알렸다(데모 코드).
+           미납은 서버가 진실이고 납부는 토스 결제로만 처리되므로, 홈 아래 미납 바와 같은 결제 흐름(caroPayUnpaid)으로 보낸다. */
+        if(typeof window.caroPayUnpaid === 'function'){ window.caroPayUnpaid(); return; }
+        toast('미납금은 홈 화면 아래의 미납 바에서 결제해 주세요.', false);
       });
     });
   }
@@ -9697,7 +9835,7 @@ window.devUploadAllCars=function(){
         STORE.set('notif', n);
         tg.classList.toggle('on');
         if(key === 'marketing' || key === 'night'){
-          const today = new Date().toISOString().slice(0,10);
+          const today = new Date(Date.now() + 9*3600*1000).toISOString().slice(0,10);   /* ★[v110.109] 한국 날짜 — 예전엔 UTC 날짜라 한국 시간 새벽 0~9시에는 하루 전으로 나왔다 */
           toast((n[key]?'동의':'거부') + ' 처리되었습니다 (' + today + ')');
         } else {
           toast(n[key] ? '알림이 활성화되었습니다' : '알림이 비활성화되었습니다');
@@ -9821,7 +9959,7 @@ window.devUploadAllCars=function(){
       h+='<button class="apd-btn" style="margin-top:8px;" onclick="goTo(\'payment-info-screen\')">면허번호 입력하러 가기</button>';
     }else if(_licOk){
       h+='<div class="apd-row"><span class="apd-row-label">상태</span><span class="apd-row-value" style="color:#1d7a3a;font-weight:700;">'+(reg?'등록 완료':'확인 중')+'</span></div>';
-      h+='<div class="apd-row"><span class="apd-row-label">이름</span><span class="apd-row-value">'+(lic.name||(window.userInfo&&userInfo.name)||'—')+'</span></div>';   /* ★ [v101] 면허에 이름이 없으면 계정 이름 */
+      h+='<div class="apd-row"><span class="apd-row-label">이름</span><span class="apd-row-value">'+_CE(lic.name||(window.userInfo&&userInfo.name)||'—')+'</span></div>';   /* ★ [v101] 면허에 이름이 없으면 계정 이름 */
       h+='<div class="apd-row"><span class="apd-row-label">면허번호</span><span class="apd-row-value">'+_licMask(lic.number)+'</span></div>';
       h+='<div class="apd-row"><span class="apd-row-label">면허종류</span><span class="apd-row-value">'+(lic.type||'—')+'</span></div>';
       if(lic.birth) h+='<div class="apd-row"><span class="apd-row-label">생년월일</span><span class="apd-row-value">'+lic.birth+'</span></div>';
@@ -9871,7 +10009,7 @@ window.devUploadAllCars=function(){
         try{ localStorage.removeItem('caro_extra_driver'); }catch(e){}
         toast('추가운전자를 삭제했습니다', true);
         try{ var content=document.querySelector('#account-detail-screen .mpd-content'); if(content){ content.innerHTML=renderLicense(); bindLicense(); } }catch(e){}
-      }).catch(function(e){ del.disabled=false; toast('삭제 실패 — '+((e&&e.message)||'잠시 후 다시 시도해 주세요'), false); });
+      }).catch(function(e){ del.disabled=false; toast('삭제 실패 — '+((e&&e.message&&/[가-힣]/.test(e.message))?e.message:'잠시 후 다시 시도해 주세요'), false); });
     };
   }
 
@@ -10086,7 +10224,8 @@ window.devUploadAllCars=function(){
       catch(e){}
     },
     has(key){
-      return localStorage.getItem('caro_apd_'+key) !== null;
+      try{ return localStorage.getItem('caro_apd_'+key) !== null; }
+      catch(e){ return true; }   /* ★[v110.109] 저장소가 막힌 폰 : 초기화할 것도 저장할 곳도 없으니 건너뛴다 (예전엔 여기서 오류가 나 아래 크레딧 화면 코드가 통째로 안 돌았다) */
     }
   };
 
@@ -10095,7 +10234,7 @@ window.devUploadAllCars=function(){
   if(!STORE.has(INIT_KEY)){
     // 기존 테스트 데이터 모두 삭제
     const KEYS_TO_RESET = ['credit', 'credit_history', 'cards', 'coupons', 'unpaid', 'sns', 'plan', 'notif', 'phone'];
-    KEYS_TO_RESET.forEach(k => localStorage.removeItem('caro_apd_' + k));
+    KEYS_TO_RESET.forEach(k => { try{ localStorage.removeItem('caro_apd_' + k); }catch(e){} });
 
     // 오늘 날짜
     const today = new Date();
@@ -10388,7 +10527,7 @@ window.devUploadAllCars=function(){
   /* 기본값 '010-****-1234' 제거 */
   const currentStored = STORE.get('phone', '');
   if(currentStored === '010-****-1234'){
-    localStorage.removeItem('caro_apd_phone');
+    try{ localStorage.removeItem('caro_apd_phone'); }catch(e){}
     syncPhone(); // 다시 시도
   }
 
@@ -10440,10 +10579,10 @@ window.devUploadAllCars=function(){
     list.innerHTML = cards.map(c => `
       <label style="display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--border);cursor:pointer;">
         <input type="radio" name="pay-card" value="${c.id}" ${c.isDefault?'checked':''} style="width:18px;height:18px;accent-color:#c8a96e;">
-        <div style="width:40px;height:26px;border-radius:4px;background:linear-gradient(135deg,#3a3f47,#2e3138);display:flex;align-items:center;justify-content:center;font-size:.66rem;font-weight:700;color:#c8a96e;flex-shrink:0;">${(c.bank||c.brand||'CARD')}</div>
+        <div style="width:40px;height:26px;border-radius:4px;background:linear-gradient(135deg,#3a3f47,#2e3138);display:flex;align-items:center;justify-content:center;font-size:.66rem;font-weight:700;color:#c8a96e;flex-shrink:0;">${_CE(c.bank||c.brand||'CARD')}</div>
         <div style="flex:1;min-width:0;">
-          <div style="font-family:'Oswald',sans-serif;font-size:.88rem;color:var(--text-1);letter-spacing:.04em;">**** ${c.last4}</div>
-          <div style="font-size:.74rem;color:var(--text-m);margin-top:2px;">${(c.alias||('카드 ****'+(c.last4||'')))}</div>
+          <div style="font-family:'Oswald',sans-serif;font-size:.88rem;color:var(--text-1);letter-spacing:.04em;">**** ${_CE(c.last4)}</div>
+          <div style="font-size:.74rem;color:var(--text-m);margin-top:2px;">${_CE(c.alias||('카드 ****'+(c.last4||'')))}</div>
         </div>
       </label>
     `).join('');
@@ -10498,20 +10637,20 @@ window.devUploadAllCars=function(){
       list.innerHTML = `
         <div style="padding:20px;text-align:center;color:var(--text-m);font-size:.86rem;background:rgba(255,255,255,.6);border:1px dashed var(--border);border-radius:var(--r);">
           등록된 카드가 없습니다.<br>
-          <span style="font-size:.74rem;">아래 폼에서 카드를 추가해주세요</span>
+          <span style="font-size:.74rem;">카드는 결제할 때 토스페이먼츠 결제창에서 입력해요</span>
         </div>`;
       return;
     }
 
     list.innerHTML = cards.map(c => `
       <div style="display:flex;align-items:center;gap:12px;padding:14px;background:rgba(255,255,255,.7);border:1.5px solid ${c.isDefault?'#c8a96e':'var(--border)'};border-radius:var(--r);margin-bottom:8px;">
-        <div style="width:40px;height:26px;border-radius:4px;background:linear-gradient(135deg,#3a3f47,#2e3138);display:flex;align-items:center;justify-content:center;font-size:.66rem;font-weight:700;color:#c8a96e;flex-shrink:0;">${(c.bank||c.brand||'CARD')}</div>
+        <div style="width:40px;height:26px;border-radius:4px;background:linear-gradient(135deg,#3a3f47,#2e3138);display:flex;align-items:center;justify-content:center;font-size:.66rem;font-weight:700;color:#c8a96e;flex-shrink:0;">${_CE(c.bank||c.brand||'CARD')}</div>
         <div style="flex:1;min-width:0;">
           <div style="font-family:'Oswald',sans-serif;font-size:.88rem;color:var(--text-1);letter-spacing:.04em;">
-            **** ${c.last4}
+            **** ${_CE(c.last4)}
             ${c.isDefault?'<span style="font-family:Oswald,sans-serif;font-size:.6rem;letter-spacing:.1em;color:#c8a96e;font-weight:700;background:rgba(200,169,110,.12);padding:3px 8px;border-radius:4px;margin-left:6px;">DEFAULT</span>':''}
           </div>
-          <div style="font-size:.74rem;color:var(--text-m);margin-top:2px;">${(c.alias||('카드 ****'+(c.last4||'')))}</div>
+          <div style="font-size:.74rem;color:var(--text-m);margin-top:2px;">${_CE(c.alias||('카드 ****'+(c.last4||'')))}</div>
         </div>
         <button onclick="caroSyncDeleteCard(${c.id})" style="padding:6px 12px;background:rgba(178,58,58,.08);border:1px solid rgba(178,58,58,.25);border-radius:6px;color:#b23a3a;font-family:var(--font);font-size:.74rem;font-weight:700;cursor:pointer;">삭제</button>
       </div>
@@ -10867,7 +11006,7 @@ window.devUploadAllCars=function(){
 
   /* ─── 8. 면허증 이미 등록됨 확인 함수 (전역) ─── */
   window.caroIsLicenseRegistered = function(){
-    return localStorage.getItem('caro_license_registered') === 'true';
+    try{ return localStorage.getItem('caro_license_registered') === 'true'; }catch(e){ return false; }   /* ★[v110.109] 저장소가 막힌 폰에서 예약 흐름이 끊기지 않게 */
   };
 
   window.caroGetLicense = function(){
@@ -11709,6 +11848,8 @@ window.devUploadAllCars=function(){
       }
     });
     CARS_DATA.forEach(function(car){
+      /* ★[v110.109] 좌표(lat/lng)가 없는 차(관제 '차량 등록'으로 만든 차)는 지도 점만 건너뛴다 — L.marker 가 'Invalid LatLng' 오류를 던져 뒤 차량 점까지 끊기던 것 */
+      if(car.lat==null || car.lng==null || car.lat==='' || car.lng==='' || !isFinite(Number(car.lat)) || !isFinite(Number(car.lng))) return;
       var res = reservedMap[car.id];
       var maint = isMaint(car);
       var available = car.status === 'available' && !maint && !res;
@@ -11722,7 +11863,7 @@ window.devUploadAllCars=function(){
               className: '', iconSize: [34,44], iconAnchor: [17,37]
             });
       var marker = L.marker([car.lat, car.lng], { icon: icon }).addTo(caroMap)
-        .bindPopup('<b>' + getCarName(car) + '</b><br>' + car.fuel + ' · ' + (Number(car.pricePerHour)||0).toLocaleString() + '원/h<br><span style="color:' + col + ';font-weight:700;">' + label + '</span>');
+        .bindPopup('<b>' + _CE(getCarName(car)) + '</b><br>' + _CE(car.fuel) + ' · ' + (Number(car.pricePerHour)||0).toLocaleString() + '원/h<br><span style="color:' + col + ';font-weight:700;">' + label + '</span>');
       mapMarkers.push(marker);
     });
   };

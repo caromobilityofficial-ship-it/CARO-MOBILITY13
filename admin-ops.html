@@ -1952,6 +1952,9 @@
     });
     if(window.toast) toast('일자별 '+dates.length+'개 파일 저장');
   };
+  /* ★[v110.109] 날짜 선택칸(<select id="logDate" onchange="renderLogs()">)이 부르는 함수 — 이 파일은 통째로 즉시실행함수 안이라 바깥에서 안 보여
+     날짜를 바꿔도 아무 일이 없었다('renderLogs is not defined'). 다른 단추(이 날짜 CSV · 일자별 전체)처럼 window 에 내어 준다 */
+  window.renderLogs=renderLogs;
   // 각도 최단경로 차이(-180~180)
   function angDiff(target, cur){ var d=(target-cur)%360; if(d>180)d-=360; if(d<-180)d+=360; return d; }
   var _liveKey=null;   // 데이터가 실제로 바뀌었을 때만 무거운 그래프 재렌더

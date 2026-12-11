@@ -142,7 +142,7 @@
     var c=extCost(EXT.mins), cards=window.savedCards||[], cardOpt;
     if(cards.length){
       var cd=cards[0];
-      cardOpt='<button class="cxe-pay" onclick="caroExtPayCard()"><span class="ic">'+IC.card+'</span><span class="tx"><span class="tt">등록된 카드로 결제</span><span class="sb">'+(cd.alias||'카드')+' ···· '+(cd.last4||'****')+'</span></span><span class="ar">›</span></button>';
+      cardOpt='<button class="cxe-pay" onclick="caroExtPayCard()"><span class="ic">'+IC.card+'</span><span class="tx"><span class="tt">등록된 카드로 결제</span><span class="sb">'+_CE(cd.alias||'카드')+' ···· '+_CE(cd.last4||'****')+'</span></span><span class="ar">›</span></button>';
     } else {
       cardOpt='<button class="cxe-pay" onclick="caroExtNoCard()"><span class="ic">'+IC.card+'</span><span class="tx"><span class="tt">등록된 카드로 결제</span><span class="sb">등록된 카드가 없습니다</span></span><span class="ar">›</span></button>';
     }

@@ -238,6 +238,15 @@
     .nh-pl-dots i.on{ background:var(--p1-accent,#67707c); }
 
     #nh-nav{ position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--p1-line,#e8eaee); padding-bottom:var(--sab,0px); z-index:900; }
+    /* ★[v110.109] 팝업창(.modal-overlay, 층 800)이 열려 있는 동안은 아래 탭바(층 900)를 숨긴다 — 안 그러면 홈 위에 열린 팝업의 아래쪽 [확인] 단추가 탭바 뒤에 깔려 눌리지 않는다
+       (브라우저 뒤로가기는 열린 팝업을 닫지 않고 화면만 홈으로 돌려서 이 상태가 된다. 안드로이드 앱 뒤로가기는 팝업부터 닫는다) */
+    body:has(.modal-overlay.open) #nh-nav{ display:none !important; }
+    /* ★[v110.109] 홈 메뉴(오른쪽에서 나오는 판, 층 860)는 탭바(층 900) 뒤로 깔린다 → 플립 접은 화면(높이 381px)처럼 낮은 화면에서는 맨 아래 [로그아웃]이 탭바 뒤에 남아 눌리지 않았다.
+       목록 맨 끝에 탭바 높이만큼 빈 칸을 더해 끝까지 스크롤하면 [로그아웃]이 탭바 위로 올라오게 한다(높은 화면에서는 빈 칸이라 보이지 않는다) */
+    .home-menu-panel::after{ content:""; flex:0 0 auto; height:calc(72px + var(--sab,0px)); }
+    /* ★[v110.109] 알림 글(토스트)의 층이 300이라 팝업(800)·시트(1000)·반납 화면(1180)·차량 촬영 창·홈의 대여 하단 바(480) 뒤에 깔려 안 보였다
+       → 오류 안내("반납 실패", "연장 결제 실패", "카드 번호 오류" 등)가 열린 창 안에서는 아무것도 안 뜬 것처럼 보였다. 맞춤 안내창(caro-dialog, 2147483000)보다는 아래로 둔다 */
+    #toast.toast{ z-index:2147482000 !important; }
     #nh-nav .nh-nav-in{ width:100%; max-width:720px; margin:0 auto; display:grid; grid-template-columns:repeat(4,1fr); padding:10px 0 6px; }
     #nh-nav .nh-nav-it{ display:flex; flex-direction:column; align-items:center; gap:5px; color:var(--p1-line2,#c8ced6); cursor:pointer; background:none; border:0; font-family:inherit; }
     #nh-nav .nh-nav-it.on{ color:var(--text-1); }
@@ -495,7 +504,9 @@
       rec ? carKey(rec) : 'x',
       settling?'s':'',
       window._caroLoggedIn?'1':'0',
-      freeEligible()?'F':''
+      freeEligible()?'F':'',
+      /* ★[v110.109] 운영화면에서 올린 이벤트 공지가 시그니처에 없어서, 홈이 이미 그려진 뒤에 도착하면 배너가 갱신되지 않았다 */
+      (window.caroEventNotices||[]).slice(0,4).map(function(n){ return (n&&n.id)+'|'+(n&&n.title)+'|'+String((n&&n.body)||'').slice(0,120); }).join('¶')
     ].join('§');
     if(!force && _sig===_renderSig && root.querySelector('.nh-hero')){ return; }
     _renderSig=_sig;
@@ -521,8 +532,8 @@
     root.innerHTML=
       '<div class="nh-hd"><div class="nh-logo"><b>CARO</b><span>MOBILITY</span></div>'
       +'<div class="nh-hd-ic">'
-      +'<button class="nh-icbtn" data-bell="1">'+ic('nh-bell')+'<i class="nh-dot"></i></button>'
-      +'<button class="nh-icbtn" data-menu="1">'+ic('nh-menu')+'</button></div></div>'
+      +'<button class="nh-icbtn" data-bell="1" aria-label="알림">'+ic('nh-bell')+'<i class="nh-dot"></i></button>'
+      +'<button class="nh-icbtn" data-menu="1" aria-label="메뉴">'+ic('nh-menu')+'</button></div></div>'
       +'<div class="nh-hero"><div class="nh-halo"></div><div class="nh-ring"></div>'
       +(bk&&fuelPct!=null?fuelGauge(fuelPct):'')
       +'<div class="nh-orb'+(settling?' skel':'')+'" data-orb="1"><div class="nh-orbc">'+orbInner+'</div></div></div>'
@@ -706,6 +717,7 @@
     injectCss(); styleSplash(); styleEvent();
     render(); tabbar();
     window.caroHomeRefresh=function(){ try{ render(); }catch(e){} };   /* ★[v110.101] 연료 값을 새로 받았을 때 홈을 다시 그린다 (내용이 같으면 render 가 아무것도 안 한다) */
+    window.caroRefreshHomeBanners=function(){ try{ render(); }catch(e){} };   /* ★[v110.109] customer-notices.js 가 이벤트 공지를 받을 때 부르는 훅 — 예전엔 아무도 정의하지 않았다 */
     /* 홈 진입 render 는 아래 클래스 옵저버(557)가 담당 → goTo 래퍼에서 중복 호출 제거(이중 재그리기=깜빡임·렉 방지) */
     if(has('goTo')){ var _g=window.goTo; window.goTo=function(id){ var r=_g.apply(this,arguments); if(id==='event-screen') setTimeout(styleEvent,30); return r; }; }
     var home=document.getElementById('home-screen');
@@ -1360,7 +1372,7 @@
       var grade=o.bl?'<span class="caro-mr-grade bl">THE BLACK</span>':'<span class="caro-mr-grade">일반</span>';
       var p=planFrom(c);
       var from = p? '<div class="caro-mr-from">월 '+won(p)+'원~</div>' : '<div class="caro-mr-from"><span class="ask">요금 문의</span></div>';
-      var img=c.img?'<img class="caro-mr-thumb" src="'+c.img+'" onerror="this.style.visibility=\'hidden\'"/>':'<div class="caro-mr-thumb"></div>';
+      var img=c.img?'<img class="caro-mr-thumb" src="'+esc(c.img)+'" onerror="this.style.visibility=\'hidden\'"/>':'<div class="caro-mr-thumb"></div>';   /* ★[v110.109] 사진 주소도 '데이터' — 따옴표가 있으면 속성이 끊겨 다른 태그가 붙는다 */
       return '<div class="caro-mr-card"><div class="caro-mr-row" data-idx="'+idx+'" data-bl="'+(o.bl?1:0)+'">'+img
         +'<div class="caro-mr-left"><div class="caro-mr-cname">'+nm+grade+'</div>'+from+'</div>'
         +'<span class="caro-mr-chev">\u203A</span></div></div>';
@@ -1750,6 +1762,31 @@
     return {max:max, byNext:byNext};
   }
 
+  /* ★[v110.109] 서버(createOrder 연장)는 예약에 저장된 요금을 바탕으로 '지금' 시각의 요금표(settings/pricing: 차종·주말·야간·성수기)로 연장 금액을 정한다.
+     화면도 같은 방식으로 계산해야 토스 결제창 금액과 어긋나지 않는다(예전엔 예약 당시 요금으로만 계산해, 요금표를 쓰는 차는 시간대가 다르면 화면 금액과 결제 금액이 달랐다). */
+  function nowRate(res){
+    var car=(res&&res.car)||{};
+    var snap=Number(car.pricePerHour)||Number(res&&res.rate)||0;
+    try{
+      if(typeof window.caroRate==='function'){
+        var c={}; for(var k in car){ if(Object.prototype.hasOwnProperty.call(car,k)) c[k]=car[k]; }
+        c.pricePerHour=snap; c.__origRate=null;
+        var v=Number(window.caroRate(c,new Date()));
+        if(isFinite(v) && v>0) return v;
+      }
+    }catch(e){}
+    return snap;
+  }
+  function paintInfo(){
+    try{
+      var info=el('ext-info'), car=CUR.res&&CUR.res.car; if(!info||!car) return;
+      var nm=(typeof window.getCarName==='function')?window.getCarName(car):(car.name||'');
+      var txt=' \u00B7 \uB300\uC5EC '+CUR.carRate.toLocaleString()+'\uC6D0/h \u00B7 \uBCF4\uD5D8 '+CUR.insRate.toLocaleString()+'\uC6D0/h';
+      if(info.getAttribute('data-cx')===nm+txt) return;
+      info.textContent=''; var sg=document.createElement('strong'); sg.textContent=nm; info.appendChild(sg); info.appendChild(document.createTextNode(txt)); info.setAttribute('data-cx',nm+txt);
+    }catch(e){}
+  }
+
   function setVal(m){
     m=Math.round(m/10)*10;
     if(m<10)m=10; if(m>CUR.max)m=CUR.max;
@@ -1760,6 +1797,7 @@
       var durOld=Math.round((e0.getTime()-s0.getTime())/60000);
       bm=Math.max(0, window.caroBillMins(durOld+m)-Number(CUR.res.billedMins));
     }
+    CUR.carRate=nowRate(CUR.res); paintInfo();   /* ★[v110.109] 서버처럼 '지금' 시각의 요금 */
     var carCost=Math.round(CUR.carRate*(bm/60)), insCost=Math.round(CUR.insRate*(bm/60));
     if(CUR.res && CUR.res.billedMins!=null && CUR.res.biz && Number(CUR.res.biz.pct)>0) carCost-=Math.round(carCost*Number(CUR.res.biz.pct));
     var total=carCost+insCost;
@@ -1782,7 +1820,7 @@
   function buildSelector(){
     var res=getRes(); if(!res) return;
     var car=res.car||{}, ins=res.ins||(window.INSURANCE&&window.INSURANCE[0])||{};
-    CUR.res=res; CUR.carRate=car.pricePerHour||0; CUR.insRate=(ins&&ins.pricePerHour)||0;
+    CUR.res=res; CUR.carRate=nowRate(res); CUR.insRate=(ins&&ins.pricePerHour)||0;
     var mx=computeMax(res); CUR.max=mx.max;
     var grid=el('ext-grid'); if(!grid) return;
     grid.style.display='block';
@@ -2363,6 +2401,7 @@
     btn.disabled=!ok;
     btn.textContent = ST.costs && ST.costs.total>0 ? ('반납 및 결제하기 · '+won(ST.costs.total)+'원') : '반납하기';
   }
+  window.caroRetRenderSubmit=function(){ try{ renderSubmit(); }catch(e){} };   /* ★[v110.109] 반납이 실패했을 때 다른 파일이 버튼을 금액이 든 원래 글자로 되돌릴 수 있게 */
 
   function openRet(){
     var res=activeRes(); if(!res){ toast('반납할 차량 정보를 찾을 수 없습니다.'); return; }
@@ -2539,8 +2578,9 @@
    +'.rt-park{display:grid;grid-template-columns:1fr 1fr;gap:8px;}'
    +'.rt-pk{padding:13px;border:1px solid var(--border-l,#e7eaef);border-radius:12px;background:#fff;font-size:.88rem;font-weight:700;color:#18191c;cursor:pointer;font-family:inherit;}'
    +'.rt-pk.on{background:#18191c;color:#fff;border-color:#18191c;}'
-   +'.rt-other{max-height:0;overflow:hidden;transition:max-height .28s ease;}'
-   +'.rt-other.open{max-height:900px;margin-top:10px;}'
+   /* ★[v110.109] 접혀 있을 때(높이 0)도 안의 설명칸·사진 첨부·비용 동의 단추가 Tab 과 화면낭독기에 잡히던 것 → 접힌 동안은 숨김(접히는 애니메이션이 끝난 뒤에 숨긴다) */
+   +'.rt-other{max-height:0;overflow:hidden;visibility:hidden;transition:max-height .28s ease,visibility 0s linear .28s;}'
+   +'.rt-other.open{max-height:900px;margin-top:10px;visibility:visible;transition:max-height .28s ease,visibility 0s;}'
    +'.rt-desc{width:100%;border:1px solid var(--border-l,#e7eaef);border-radius:12px;padding:12px;font-size:.88rem;font-family:inherit;resize:none;box-sizing:border-box;}'
    +'.rt-photo{margin-top:9px;width:100%;padding:12px;border:1px dashed #c2c7cf;border-radius:12px;background:#fff;font-size:.85rem;font-weight:600;color:#18191c;cursor:pointer;font-family:inherit;}'
    +'.rt-fee{margin-top:10px;padding:12px 13px;border-radius:12px;background:#fff6e8;border:1px solid #f0d3a2;font-size:.8rem;line-height:1.6;color:#5b4318;}'
@@ -3246,9 +3286,9 @@
    +'.cbot-qbtn:active{background:#f0f1f3;}'
    +'.cbot-qbtn.go{background:#18191c;border-color:#18191c;color:#fff;font-weight:700;}'
    +'.cbot-foot{flex-shrink:0;display:flex;gap:8px;padding:10px 12px;background:#fff;border-top:1px solid #eceef1;}'
-   +'.cbot-in{flex:1;border:1px solid #dfe1e5;border-radius:22px;padding:10px 15px;font-size:14px;outline:none;font-family:inherit;}'
+   +'.cbot-in{flex:1;min-width:0;border:1px solid #dfe1e5;border-radius:22px;padding:10px 15px;font-size:14px;outline:none;font-family:inherit;}'
    +'.cbot-in:focus{border-color:#18191c;}'
-   +'.cbot-send{background:#18191c;color:#fff;border:none;border-radius:22px;padding:0 18px;font-size:14px;font-weight:700;cursor:pointer;}';
+   +'.cbot-send{flex-shrink:0;background:#18191c;color:#fff;border:none;border-radius:22px;padding:0 18px;font-size:14px;font-weight:700;cursor:pointer;}';
   (document.head||document.documentElement).appendChild(st);
 
   var bot=document.createElement('div'); bot.id='caro-bot';
@@ -3718,6 +3758,8 @@
 
   function addMarker(lat,lng,html,popup,arr){
     var kakao=window.kakao; if(!kakao||!kakao.maps) return;
+    /* ★[v110.109] 좌표가 없는(또는 숫자가 아닌) 차량은 지도 점만 건너뛴다 */
+    if(lat==null||lng==null||lat===''||lng===''||!isFinite(Number(lat))||!isFinite(Number(lng))) return;
     var pos=new kakao.maps.LatLng(lat,lng);
     var el=document.createElement('div'); el.innerHTML=html; el.style.cursor='pointer';
     var ov=new kakao.maps.CustomOverlay({position:pos,content:el,yAnchor:0.5,xAnchor:0.5,clickable:true});
@@ -3800,7 +3842,8 @@
       var col=available?'#1d7a3a':(maint?'#e07b00':'#b23a3a');
       var label=available?'이용가능':(maint?'점검중':'대여중');
       var nm=(window.getCarName?window.getCarName(car):car.name);
-      var popup='<b>'+nm+'</b><br>'+car.fuel+' · '+car.pricePerHour.toLocaleString()+'원/h<br><span style="color:'+col+';font-weight:700;">'+label+'</span>';
+      /* ★[v110.109] 말풍선은 HTML 로 그려진다 — 차 이름·연료는 '데이터'라서 이스케이프한다(블랙라벨 말풍선은 이미 했는데 일반 차량만 빠져 있었다) */
+      var popup='<b>'+(window.caroEsc?caroEsc(nm):nm)+'</b><br>'+(window.caroEsc?caroEsc(car.fuel||''):(car.fuel||''))+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:'+col+';font-weight:700;">'+label+'</span>';
       addMarker(car.lat,car.lng,dotHTML(col,label,false),popup,KCar);
     });
   };
@@ -3812,7 +3855,7 @@
     if(!window.kakao||!window.kakao.maps) return;
     clearArr(KBL);
     (window.BL_CARS||[]).forEach(function(car){
-      var popup='<b>⭐ '+car.name+'</b><br>'+car.fuel+' · '+car.pricePerHour.toLocaleString()+'원/h<br><span style="color:#c8a96e;font-weight:700;">CARO THE BLACK</span>';
+      var popup='<b>⭐ '+(window.caroEsc?caroEsc(car.name):car.name)+'</b><br>'+(window.caroEsc?caroEsc(car.fuel||''):(car.fuel||''))+' · '+(Number(car.pricePerHour)||0).toLocaleString()+'원/h<br><span style="color:#c8a96e;font-weight:700;">CARO THE BLACK</span>';
       addMarker(car.lat,car.lng,dotHTML('#c8a96e','BL',true),popup,KBL);
     });
   };
@@ -3821,6 +3864,8 @@
   window.isCarInMapBounds=function(car){
     var map=window.caroMap;
     if(!map || !window.caroMapReady) return true;
+    /* ★[v110.109] 좌표 없는 차는 지도 범위 판별에서 빠지면 목록에서도 사라지므로 항상 목록에 둔다 */
+    if(car.lat==null||car.lng==null||car.lat===''||car.lng===''||!isFinite(Number(car.lat))||!isFinite(Number(car.lng))) return true;
     if(map.__kakao){ try{ return map.getBounds().contain(new window.kakao.maps.LatLng(car.lat,car.lng)); }catch(e){ return true; } }
     return _origInBounds? _origInBounds(car) : true;
   };
@@ -3850,6 +3895,7 @@
   }
   function curF(){ return window.caroCatFilter||'전체'; }
   function nm(car){ return window.getCarName?window.getCarName(car):car.name; }
+  function ccsEsc(s){ s=String(s==null?'':s); return window.caroEsc?window.caroEsc(s):s.replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }   /* ★[v110.109] 차 이름·사진 주소·번호는 이스케이프해서 화면 조각에 넣는다 */
   function isMaintCar(car){ try{ if(typeof window.isMaint==='function') return !!window.isMaint(car); }catch(e){} return !!car.devDisabled; }
   function isReservedNow(car){
     var now=new Date(), hit=false;
@@ -3922,10 +3968,10 @@
   function carRow(car){
     var s=window.caroCarState?window.caroCarState(car):{ok:car.status==='available',label:car.status==='available'?'이용 가능':'대여중',cls:'rented'};
     var price=(car.pricePerHour||0).toLocaleString();
-    var btn=s.ok?'<button class="ccs-rent" data-id="'+car.id+'">예약</button>':'<button class="ccs-rent" disabled>'+(s.cls==='maint'?'점검중':'대여중')+'</button>';
+    var btn=s.ok?'<button class="ccs-rent" data-id="'+ccsEsc(car.id)+'">예약</button>':'<button class="ccs-rent" disabled>'+(s.cls==='maint'?'점검중':'대여중')+'</button>';
     return '<div class="ccs-car'+(s.ok?'':' busy')+'">'
-      +'<img class="ccs-thumb" src="'+car.img+'" alt=""/>'
-      +'<div class="ccs-info"><div class="ccs-name">'+nm(car)+'</div>'
+      +'<img class="ccs-thumb" src="'+ccsEsc(car.img)+'" alt=""/>'
+      +'<div class="ccs-info"><div class="ccs-name">'+ccsEsc(nm(car))+'</div>'
       +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div>'+((s.ok&&window.caroCarTotalHtml)?window.caroCarTotalHtml(car):'')+'</div>'   /* ★[v110.96] 고른 시간만큼 예상 금액 */
       +btn
       +'</div>';
@@ -4113,6 +4159,7 @@
     return hit;
   }
   function nm(car){ return window.getCarName?window.getCarName(car):car.name; }
+  function ccsEsc(s){ s=String(s==null?'':s); return window.caroEsc?window.caroEsc(s):s.replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }   /* ★[v110.109] 차 이름·사진 주소·번호는 이스케이프해서 화면 조각에 넣는다 */
   function carsInZone(zone){ return (window.CARS_DATA||[]).filter(function(c){ return window.caroZoneOf && window.caroZoneOf(c)===zone; }); }
   function zoneAvailCount(zone){
     return carsInZone(zone).filter(function(c){
@@ -4204,10 +4251,10 @@
   function carRow(car){
     var s=window.caroCarState?window.caroCarState(car):{ok:car.status==='available',label:car.status==='available'?'이용 가능':'대여중',cls:'rented'};
     var price=(car.pricePerHour||0).toLocaleString();
-    var btn=s.ok?'<button class="ccs-rent" data-id="'+car.id+'">예약</button>':'<button class="ccs-rent" disabled>'+(s.cls==='maint'?'점검중':'대여중')+'</button>';
+    var btn=s.ok?'<button class="ccs-rent" data-id="'+ccsEsc(car.id)+'">예약</button>':'<button class="ccs-rent" disabled>'+(s.cls==='maint'?'점검중':'대여중')+'</button>';
     return '<div class="ccs-car'+(s.ok?'':' busy')+'">'
-      +'<img class="ccs-thumb" src="'+car.img+'" alt=""/>'
-      +'<div class="ccs-info"><div class="ccs-name">'+nm(car)+'</div>'
+      +'<img class="ccs-thumb" src="'+ccsEsc(car.img)+'" alt=""/>'
+      +'<div class="ccs-info"><div class="ccs-name">'+ccsEsc(nm(car))+'</div>'
       +'<div class="ccs-meta"><span class="ccs-badge '+(s.ok?'on':s.cls)+'">'+s.label+'</span><span><strong>'+price+'원</strong>/h</span></div>'+((s.ok&&window.caroCarTotalHtml)?window.caroCarTotalHtml(car):'')+'</div>'   /* ★[v110.96] 고른 시간만큼 예상 금액 */
       +btn
       +'</div>';
@@ -4272,6 +4319,8 @@
     if(pw!==pw2){ toast('비밀번호가 일치하지 않습니다.'); return false; }
     var hint=document.getElementById('id-hint');
     if(!hint || hint.style.color!=='rgb(29, 122, 58)'){ toast('이메일 중복 확인을 먼저 해 주세요.'); return false; }
+    /* ★[v110.109] 확인(초록)한 뒤에 이메일을 바꿨으면 확인하지 않은 이메일이므로 다시 확인 */
+    if(hint.dataset && hint.dataset.chk && hint.dataset.chk!==id){ toast('이메일 중복 확인을 먼저 해 주세요.'); return false; }
     return true;
   };
   console.log('[가입] ✅ 비밀번호 규칙 강화: 대문자+소문자+숫자+특수문자+8~20자');
@@ -4321,7 +4370,9 @@
    +'.ctb-arrow{color:#b0b4bb;font-size:15px;padding:0 2px;flex:0 0 auto;}'
    +'.crt-cat-row{display:flex;justify-content:flex-end;margin-top:10px;pointer-events:none;}'
    +'.crt-cat-btn{pointer-events:auto;width:46px;height:46px;border-radius:50%;background:var(--accent,#18191c);color:#fff;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.3);}'
-   +'.crt-cat-btn:active{transform:scale(.94);}';
+   +'.crt-cat-btn:active{transform:scale(.94);}'
+   /* ★[v110.109] 카카오 지도가 안 뜰 때 쓰는 예비 지도(Leaflet)의 +/− 단추가 날짜·시간 바(top:52px+상태바) 뒤에 깔려 눌리지 않던 것 → 시간 바·"이용 N시간" 표시 아래로 내린다(화면 크기와 무관하게 같은 위치) */
+   +'#rental-screen #caro-map.leaflet-container .leaflet-top{top:calc(var(--sat,36px) + 84px) !important;}';
   (document.head||document.documentElement).appendChild(st);
 
   function syncMapTop(){
@@ -4664,7 +4715,10 @@
       var hi=document.getElementById('hmenu-id'); if(hi) hi.textContent=aid;
       try{ if(window.startSessionTimer) startSessionTimer(); }catch(e){}
       try{ if(window.loadUserData) loadUserData(aid); }catch(e){}
-      try{ if(window.goTo) goTo('home-screen', true); }catch(e){}
+      /* ★[v110.109] 바로가기(?shortcut=reserve|myreserve)로 켠 로그인 유지 고객도 홈이 아니라 그 화면으로 — 예전엔 항상 홈으로 가서 바로가기가 무시됐다 */
+      var _sc=''; try{ _sc=new URLSearchParams(location.search).get('shortcut')||''; }catch(e){}
+      var _to=(_sc==='reserve')?'rental-screen':(_sc==='myreserve')?'my-reservation-screen':'home-screen';
+      try{ if(window.goTo) goTo(_to, true); }catch(e){}
       setTimeout(function(){
         try{ if(window.showHomeCtrlSwitch) showHomeCtrlSwitch(); }catch(e){}
         try{ if(window.renderMyReservations) renderMyReservations(); }catch(e){}
@@ -5182,6 +5236,8 @@
   /* ── 납부 ★[23차] 실제 결제: 미납 건의 정산 주문(orderId)으로 토스 결제창 → 돌아오면 confirmPayment 가 서버에서 '납부'로 바꾼다.
      예전엔 버튼만 누르면 결제 없이 납부 처리되고(데모) 정지도 앱이 스스로 걸었다. 정지는 이제 직원·서버만 건다. ── */
   var _paying=false;
+  /* ★[v110.109] 결제창에서 '뒤로가기'로 돌아와 화면이 그대로 되살려졌을 때(앞뒤 이동 저장소) 납부 단추가 영영 멈춰 있던 것을 푼다 */
+  window.addEventListener('pageshow',function(ev){ if(ev&&ev.persisted) _paying=false; });
   function payAll(){
     var list=unpaidList();
     if(!list.length){ toast('납부할 미납금이 없습니다.'); return; }
@@ -5852,7 +5908,7 @@
       } else {
         btn.classList.remove('sold'); btn.disabled=false;
         var mOn=!!(window.CARO_CONFIG&&CARO_CONFIG.FEATURES&&CARO_CONFIG.FEATURES.membership);
-        btn.textContent = (pl==='BIZ' ? ((window.CARO_BIZ&&window.CARO_BIZ.memberStatus==='active')?'내 비즈 보기':'비즈 가입 신청') : (mOn?'가입하기':'출시 알림 받기'));
+        btn.textContent = (pl==='BIZ' ? (typeof window.caroBizBtnLabel==='function' ? window.caroBizBtnLabel() : ((window.CARO_BIZ&&window.CARO_BIZ.memberStatus==='active')?'내 비즈 보기':'비즈 가입 신청')) : (mOn?'가입하기':'출시 알림 받기'));   /* ★[v110.109] 비즈 단추 글자는 비즈 모듈과 같은 규칙으로 */
         btn.classList.toggle('wait', pl!=='BIZ' && !mOn);
       }
     });
@@ -5880,7 +5936,7 @@
     buildSheet();
     var card=firstCard();
     var cardHtml = card
-      ? '<div class="mj-card"><div class="mj-card-l"><span class="mj-card-ic">'+CARD_SVG+'</span><div><div class="mj-card-nm">'+(card.alias||'카드')+' ···'+card.last4+'</div><div class="mj-card-sub">등록된 결제 카드로 결제돼요</div></div></div></div>'
+      ? '<div class="mj-card"><div class="mj-card-l"><span class="mj-card-ic">'+CARD_SVG+'</span><div><div class="mj-card-nm">'+_CE(card.alias||'카드')+' ···'+_CE(card.last4)+'</div><div class="mj-card-sub">등록된 결제 카드로 결제돼요</div></div></div></div>'
       : '<div class="mj-card nocard"><div>등록된 결제 카드가 없어요.<br>카드를 먼저 등록해 주세요.</div><button class="mj-addcard" id="mjAddCard">결제 카드 등록하기</button></div>';
     var sheet=document.getElementById('mjoin-sheet');
     sheet.innerHTML=
@@ -6261,12 +6317,12 @@
         if(a){
           var left=Math.max(0, Math.round((asDate(a.end)-Date.now())/60000));
           var h=Math.floor(left/60), m=left%60;
-          return '지금 <b>'+(a.car&&a.car.name||'차량')+'</b> 이용 중이세요.<br>'
+          return '지금 <b>'+(window.caroEsc?caroEsc(a.car&&a.car.name||'차량'):(a.car&&a.car.name||'차량'))+'</b> 이용 중이세요.<br>'
                + '반납 예정: <b>'+fmtDT(a.end)+'</b> (약 '+(h?h+'시간 ':'')+m+'분 남음)<br>'
                + '예약번호: '+(a.bookNo||'-');
         }
         if(n){
-          return '다음 예약은 <b>'+(n.car&&n.car.name||'차량')+'</b>이에요.<br>'
+          return '다음 예약은 <b>'+(window.caroEsc?caroEsc(n.car&&n.car.name||'차량'):(n.car&&n.car.name||'차량'))+'</b>이에요.<br>'
                + '이용 시작: <b>'+fmtDT(n.start)+'</b><br>'
                + '반납 예정: '+fmtDT(n.end)+'<br>'
                + '예약번호: '+(n.bookNo||'-');
@@ -6755,6 +6811,7 @@
         list.slice(0,3).forEach(function(r){
           var st=new Date(r.start), en=new Date(r.end);
           var nm=(r.car&&r.car.name)||r.carName||'차량';
+          nm=window.caroEsc?caroEsc(nm):nm;   /* ★[v110.109] 답변은 HTML 로 그려진다 — 차 이름은 '데이터' */
           if(now>=st&&now<=en){ var m=Math.max(0,Math.floor((en-now)/60000));
             h+='<b>'+nm+'</b> — 이용 중 · 반납까지 <b>'+(Math.floor(m/60)>0?Math.floor(m/60)+'시간 ':'')+(m%60)+'분</b> ('+_p2(en.getHours())+':'+_p2(en.getMinutes())+' 반납)<br>'; }
           else if(now<st){ h+='<b>'+nm+'</b> — '+(st.getMonth()+1)+'/'+st.getDate()+' '+_p2(st.getHours())+':'+_p2(st.getMinutes())+' 시작 예정<br>'; }
@@ -6771,7 +6828,7 @@
           var tier=we?'주말/공휴일':(night?'평일 심야(20~08시)':'평일');
           var h='지금은 <b>'+season+' · '+tier+'</b> 요금이 적용되고 있어요.';
           var car=(window.CARS_DATA||[]).filter(Boolean)[0];
-          if(car && window.caroRate){ h+='<br>예시: <b>'+(car.name||'차량')+'</b> 시간당 <b>'+Number(caroRate(car,d)).toLocaleString()+'원</b>'; }
+          if(car && window.caroRate){ h+='<br>예시: <b>'+(window.caroEsc?caroEsc(car.name||'차량'):(car.name||'차량'))+'</b> 시간당 <b>'+Number(caroRate(car,d)).toLocaleString()+'원</b>'; }
           return h+'<br>차량별 정확한 요금은 예약 화면에서 확인해 주세요.';
         }catch(e){ return null; }
       }
@@ -6779,9 +6836,9 @@
       if(/(공지|이벤트)/.test(n) && /(뭐|있|알려|최근|진행|어떤|보여)/.test(n)){
         var out='';
         var ev=(window.EVENT_DETAILS||[]).slice(0,3).filter(function(e){return e&&e.title;});
-        if(ev.length) out+='<b>진행 중 이벤트</b><br>'+ev.map(function(e){ return '· '+e.title; }).join('<br>');
+        if(ev.length) out+='<b>진행 중 이벤트</b><br>'+ev.map(function(e){ return '· '+(window.caroEsc?caroEsc(e.title):e.title); }).join('<br>');
         var nt=(window.CARO_NOTICES||[]).slice(0,3).filter(function(x){return x&&x.title;});
-        if(nt.length) out+=(out?'<br><br>':'')+'<b>공지사항</b><br>'+nt.map(function(x){ return '· '+x.title; }).join('<br>');
+        if(nt.length) out+=(out?'<br><br>':'')+'<b>공지사항</b><br>'+nt.map(function(x){ return '· '+(window.caroEsc?caroEsc(x.title):x.title); }).join('<br>');
         return out||null;
       }
       return null;
@@ -6799,19 +6856,7 @@
         else { toAgent(t); }
       }).catch(function(){ if(done) return; done=true; clearTimeout(timer); toAgent(t); });
     }
-    /* (구) 브라우저 직접 호출 — 더 이상 호출되지 않음. 키가 노출되므로 사용 금지 */
-    function askLLM(t,key){
-      addBot('잠시만요, 확인하고 있어요…');
-      var sys='너는 한국 카셰어링 서비스 CARO MOBILITY(카로 모빌리티)의 고객 상담원이다. 정중한 한국어 존댓말로, 3문장 이내로 간결하게 답한다. 확실하지 않으면 추측하지 말고 1:1 문의 접수를 권한다. 예약/결제 변경 등 실제 처리는 앱 화면(내 예약, 결제·면허, 고객센터)을 안내한다.';
-      fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key='+encodeURIComponent(key),{
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ contents:[{ parts:[{ text: sys+'\n\n고객 질문: '+t }] }] })
-      }).then(function(r){ return r.json(); }).then(function(j){
-        var a=j&&j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts&&j.candidates[0].content.parts[0]&&j.candidates[0].content.parts[0].text;
-        if(a){ addBot(String(a).replace(/\n/g,'<br>')); log(null,t,'LLM 답변'); CTX.t=t; endButtons(); }
-        else { toAgent(t); }
-      }).catch(function(){ toAgent(t); });
-    }
+    /* ★v110.107 (구) 브라우저 직접 호출 함수(askLLM)는 호출처가 없고 키를 브라우저에 두게 되는 방식이라 없앴다. 상담 AI 는 서버(caroAskBot)만 쓴다 */
 
     function endButtons(){
       quick([
@@ -7020,16 +7065,18 @@
   var VAR={'2026-02-16':1,'2026-02-17':1,'2026-02-18':1,'2026-05-24':1,'2026-05-25':1,'2026-09-24':1,'2026-09-25':1,'2026-09-26':1,
            '2027-02-06':1,'2027-02-07':1,'2027-02-08':1,'2027-05-13':1,'2027-09-14':1,'2027-09-15':1,'2027-09-16':1};
   function pad(n){ return n<10?'0'+n:''+n; }
-  function isHoliday(d){ try{ var md=pad(d.getMonth()+1)+'-'+pad(d.getDate()); if(FIXED[md])return true; return !!VAR[d.getFullYear()+'-'+md]; }catch(e){ return false; } }
+  /* ★[v110.109] 요금 규칙(주말·공휴일·심야)은 서버가 '한국 시간' 기준으로 정한다 — 폰의 시간대가 달라도(해외 여행자 등) 같은 결과가 나오도록 한국 시간으로 계산한다. 한국 시간대 폰은 결과가 예전과 같다 */
+  function kst(d){ return new Date(d.getTime()+9*3600*1000); }
+  function isHoliday(d){ try{ var k=kst(d); var md=pad(k.getUTCMonth()+1)+'-'+pad(k.getUTCDate()); if(FIXED[md])return true; return !!VAR[k.getUTCFullYear()+'-'+md]; }catch(e){ return false; } }
   window.caroIsHoliday=isHoliday;
   /* 주말요금 기준: 금 18시~ / 토 / 일 / 공휴일 */
-  function isWeekendRate(d){ try{ var day=d.getDay(); if(day===0||day===6) return true; if(day===5 && d.getHours()>=18) return true; return isHoliday(d); }catch(e){ return false; } }
+  function isWeekendRate(d){ try{ var k=kst(d); var day=k.getUTCDay(); if(day===0||day===6) return true; if(day===5 && k.getUTCHours()>=18) return true; return isHoliday(d); }catch(e){ return false; } }
   window.caroIsWeekendRate=isWeekendRate;
 
   function modelKey(car){ return String((car&&(car.model||car.name||car.carName))||'').trim(); }
   function baseRate(car){ return (car && car.__origRate!=null)?car.__origRate:(car?(car.pricePerHour||0):0); }
 
-  function isNightRate(d){ try{ var h=d.getHours(); return (h>=20 || h<8); }catch(e){ return false; } }
+  function isNightRate(d){ try{ var h=kst(d).getUTCHours(); return (h>=20 || h<8); }catch(e){ return false; } }
   window.caroIsNightRate=isNightRate;
   function caroRate(car, when){
     try{
@@ -7262,7 +7309,7 @@
       : '<b>'+(r.total!=null?Number(r.total).toLocaleString()+'원':'')+'</b><small>'+(r.hrs?r.hrs+'시간':'')+'</small>';
     var btns='';
     if(st==='active'||st==='overdue') btns='<div class="suh-btn" onclick="openUsageDetail('+gi+')">이용 상세</div><div class="suh-btn dark" onclick="goTo(\'my-reservation-screen\')">차량 제어</div>';
-    else if(st==='returned') btns='<div class="suh-btn" onclick="openUsageDetail('+gi+')">이용 상세</div>'+(r.receiptUrl?'<div class="suh-btn" onclick="window.open(\''+esc(r.receiptUrl)+'\',\'_blank\')">영수증</div>':'')+'<div class="suh-btn" onclick="goTo(\'rental-screen\')">다시 예약</div>';
+    else if(st==='returned') btns='<div class="suh-btn" onclick="openUsageDetail('+gi+')">이용 상세</div>'+(r.receiptUrl?'<div class="suh-btn" data-u="'+esc(r.receiptUrl)+'" onclick="window.open(this.getAttribute(\'data-u\'),\'_blank\')">영수증</div>':'')+'<div class="suh-btn" onclick="goTo(\'rental-screen\')">다시 예약</div>';
     else if(st==='reserved') btns='<div class="suh-btn" onclick="openUsageDetail('+gi+')">이용 상세</div><div class="suh-btn dark" onclick="goTo(\'my-reservation-screen\')">예약 확인</div>';
     else btns='<div class="suh-btn" onclick="openUsageDetail('+gi+')">상세 보기</div>';
     return '<div class="suh-card"><div class="suh-row">'+img
@@ -7805,7 +7852,9 @@
       // 3) 현재 보이는 .screen 판별 — 홈이 아니면 홈으로
       /* ★[v110.11] 예전엔 '보이는 화면'을 크기로 찾아서 맨 마지막 화면(상담 채팅)이 항상 잡혔다 → 홈에서 뒤로가기를 눌러도
          앱이 종료되지 않고 아무 일도 없었다. 지금 활성 화면(.screen.active)으로 판별 */
-      var active=document.querySelector('.screen.active');
+      /* ★[v110.109] 화면이 바뀌는 0.4초 동안에는 '사라지는 이전 화면'이 아니라 '가려는 새 화면' 기준으로 본다
+         (예전엔 화면을 연 직후 뒤로가기를 누르면 이전 화면(홈)이 현재로 읽혀 홈으로 못 돌아가고 '한 번 더 누르면 종료' 안내가 떴다) */
+      var active=window._goToPend || document.querySelector('.screen.active:not(.exit)') || document.querySelector('.screen.active');
       if(active && active.id && active.id!=='home-screen' && active.id!=='main-screen'){
         var _to=window._caroLoggedIn?'home-screen':'main-screen';   /* ★[v110.11] 로그인 전(로그인·회원가입 화면)에서 뒤로 → 첫 화면 */
         if(window.goTo) goTo(_to); else if(window.go) go(_to);
@@ -7885,6 +7934,7 @@
   /* ② 열려 있는 동안 — 반납 끝 · 시간 끝 · 예약 취소면 닫고 홈으로 */
   function watch(){
     var m=document.getElementById('home-ctrl-modal'); if(!m||!m.classList.contains('open')) return;
+    try{ if(window.caroSyncCtrlIdx) window.caroSyncCtrlIdx(); }catch(e){}   /* ★[v110.109] 목록이 바뀌어도 제어 화면이 같은 예약을 가리키게 */
     if(document.getElementById('caro-ret-ov') && document.getElementById('caro-ret-ov').classList.contains('open')) return;   /* 반납 화면 진행 중에는 건드리지 않음 */
     var rs=window.myReservations||[], bk=window.__caroCtrlBook, r=null;
     if(bk){ for(var i=0;i<rs.length;i++){ if(rs[i]&&rs[i].bookNo===bk){ r=rs[i]; break; } } }

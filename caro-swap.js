@@ -14,7 +14,8 @@
   function toast(m){ try{ if(window.showToast) showToast(m); else alert(m); }catch(e){} }
   function p2(n){ return n<10?'0'+n:''+n; }
   function fmt(d){ d = d instanceof Date ? d : new Date(d); if(isNaN(d)) return ''; return (d.getMonth()+1)+'/'+d.getDate()+' '+p2(d.getHours())+':'+p2(d.getMinutes()); }
-  function errOf(e){ return String((e&&e.message)||(e&&e.code)||'잠시 후 다시 시도해 주세요').replace(/^functions\//,''); }
+  /* ★[v110.109] 서버가 한글로 보낸 안내만 그대로 — 'INTERNAL' · 'functions/unavailable' 같은 영어는 고객에게 보이지 않게 한다 */
+  function errOf(e){ var m=String((e&&e.message)||''); return /[가-힣]/.test(m)?m:'잠시 후 다시 시도해 주세요'; }
 
   function css(){
     if(document.getElementById('csw-css')) return;

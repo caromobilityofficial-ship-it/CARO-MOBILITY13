@@ -167,9 +167,9 @@ window.caroOpenExtraDriver=function(){
     +'<div style="font-size:1.05rem;font-weight:700;margin-bottom:4px;">추가운전자 등록</div>'
     +'<div style="font-size:.8rem;color:#777;margin-bottom:14px;">대여자 외 1명까지 등록할 수 있어요. 추가운전자도 면허 정보 확인이 필요합니다.</div>'
     +'<label style="font-size:.75rem;color:#555;">이름</label>'
-    +'<input id="xdrv-name" style="width:100%;padding:11px;border:1px solid #ddd;border-radius:9px;margin:4px 0 10px;font-size:.9rem;" placeholder="홍길동" value="'+(saved&&saved.name?saved.name:'')+'">'
+    +'<input id="xdrv-name" style="width:100%;padding:11px;border:1px solid #ddd;border-radius:9px;margin:4px 0 10px;font-size:.9rem;" placeholder="홍길동" value="'+(saved&&saved.name?(window.caroEsc?caroEsc(saved.name):saved.name):'')+'">'
     +'<label style="font-size:.75rem;color:#555;">생년월일 (6자리)</label>'
-    +'<input id="xdrv-birth" inputmode="numeric" maxlength="6" style="width:100%;padding:11px;border:1px solid #ddd;border-radius:9px;margin:4px 0 10px;font-size:.9rem;" placeholder="900101" value="'+(saved&&saved.birth?saved.birth:'')+'">'
+    +'<input id="xdrv-birth" inputmode="numeric" maxlength="6" style="width:100%;padding:11px;border:1px solid #ddd;border-radius:9px;margin:4px 0 10px;font-size:.9rem;" placeholder="900101" value="'+(saved&&saved.birth?(window.caroEsc?caroEsc(saved.birth):saved.birth):'')+'">'
     +'<label style="font-size:.75rem;color:#555;">운전면허번호</label>'
     +'<input id="xdrv-lic" inputmode="numeric" maxlength="15" style="width:100%;padding:11px;border:1px solid #ddd;border-radius:9px;margin:4px 0 4px;font-size:.9rem;" placeholder="12-34-567890-12" value="">'
     +'<div style="font-size:.72rem;color:#999;margin-bottom:14px;line-height:1.5;word-break:keep-all;">형식: 2-2-6-2 자리 (지역코드-연도-일련번호-체크)</div>'
@@ -190,6 +190,7 @@ window.caroOpenExtraDriver=function(){
     this.value=out;
   });
   document.getElementById('xdrv-save').onclick=function(){
+    if(!document.getElementById('xdrv-name')) return;   /* ★[v110.109] 창이 이미 닫힌 뒤 늦게 들어온 누름이면 아무것도 하지 않는다(입력칸이 없어 오류가 났다) */
     var name=document.getElementById('xdrv-name').value.trim();
     var birth=document.getElementById('xdrv-birth').value.trim();
     var lic=document.getElementById('xdrv-lic').value.trim();
@@ -205,7 +206,7 @@ window.caroOpenExtraDriver=function(){
         try{ localStorage.setItem('caro_extra_driver',JSON.stringify(data)); }catch(e){}
         ov.remove();
         toast('✅ 추가운전자 등록 완료 — '+(vr.msg||'형식 확인됨'));
-      }).catch(function(e){ toast('추가운전자 저장 실패 — '+((e&&e.message)||'잠시 후 다시 시도해 주세요')); });
+      }).catch(function(e){ toast('추가운전자 저장 실패 — '+((e&&e.message&&/[가-힣]/.test(e.message))?e.message:'잠시 후 다시 시도해 주세요')); });
     });
   };
 };

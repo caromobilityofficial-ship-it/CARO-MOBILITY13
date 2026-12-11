@@ -77,8 +77,14 @@
     var FN=window.FB_FN, db=window.FB_DB;
     try{
       FN.onSnapshot(FN.collection(db,'notices'), function(snap){
-        var arr=[]; snap.forEach(function(d){ var x=d.data()||{}; arr.push({id:d.id, title:x.title||'', body:x.body||'', type:x.type||'', createdAt:x.createdAt||''}); });
-        arr.sort(function(a,b){ return (b.createdAt||'').localeCompare(a.createdAt||''); });
+        var arr=[]; snap.forEach(function(d){ var x=d.data()||{};
+          /* ★[v110.109] 작성일이 문자열이 아닌 형식(타임스탬프 · 숫자)이어도 정렬에서 오류가 나 공지 목록 전체가 멈추지 않게 글자로 바꾼다 */
+          var ca=x.createdAt; try{ if(ca && typeof ca.toDate==='function') ca=ca.toDate().toISOString(); else if(typeof ca==='number') ca=new Date(ca).toISOString(); }catch(e){ ca=''; } if(typeof ca!=='string') ca='';
+          arr.push({id:d.id, title:x.title||'', body:x.body||'', type:x.type||'', createdAt:ca}); });
+        arr.sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); });
+        /* ★[v110.109] 새 홈의 '공지·소식'과 챗봇의 공지 답변은 window.CARO_NOTICES 를 읽는데 예전엔 이 값을 채우는 코드가 없어서,
+           운영화면에서 올린 '공지'가 고객 홈 어디에도 안 보였다(이벤트 배너만 보임). 새 목록은 render 보다 먼저 넣어 두어야 화면이 갱신된다 */
+        try{ window.CARO_NOTICES=arr; }catch(e){}
         try{ window.caroEventNotices=arr.filter(function(n){ return n.type==='이벤트'; }); if(window.caroRefreshHomeBanners) window.caroRefreshHomeBanners(); }catch(e){}   /* ★[25차] 홈 이벤트 배너용 */
         render(arr);
       }, function(err){ console.warn('[공지] 고객 리스너 오류', (err&&(err.code||err.message))||err); });
