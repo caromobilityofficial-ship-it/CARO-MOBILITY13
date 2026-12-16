@@ -865,7 +865,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.111';
+var CARO_PAGE_VER='110.112';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1114,7 +1114,7 @@ function routeRows(rows){
       var dec=rtDecode(d.rt,base); if(afterEst&&!ROUTE_RAW&&dec.length>1) dec=dec.slice(-1);
       dec.forEach(function(q){ if(!ROUTE_RAW&&q.v>=200) return;
         var kk=Math.round(q.t/300), key=bk+':'; if(seen[key+kk]||seen[key+(kk-1)]||seen[key+(kk+1)]) return; seen[key+kk]=1;   /* 다시 보낸 묶음(응답을 못 받아 한 번 더 보낸 것)의 같은 점은 한 번만 */
-        out.push({lat:q.lat,lng:q.lng,ts:q.t,speed:q.v,gsrc:'rt',sid:(bk?bk+':'+Math.round((q.t-off[bk])/100):null)}); }); }
+        out.push({lat:q.lat,lng:q.lng,ts:q.t,speed:q.v,gsrc:'rt',sid:(bk?bk+':'+Math.round((q.t-off[bk])/100):null),hacc:((typeof d.hacc==='number'&&isFinite(d.hacc))?d.hacc:null)}); }); }   /* ★[v110.112] hacc */
     else if(d.lat!=null&&d.lng!=null){   /* ★[v110.110] 묶음 없는 보고(정차 · 옛 펌웨어) : 점 시각도 기기 시계로 맞춘다 — 서버에 닿은 시각(통신이 늦으면 40초씩 밀림)을 쓰면 묶음 점과 순서가 뒤섞인다 */
       var kd=rtIdMs(d._id), tt=ms; if(kd&&off[kd.b]!=null){ var b3=kd.ms+off[kd.b]; if(ms-b3>=0&&ms-b3<=900000) tt=b3; }
       if(tt===ms) out.push(d); else { var o2={}, f2; for(f2 in d) o2[f2]=d[f2]; o2.ts=tt; out.push(o2); } }
@@ -2947,7 +2947,8 @@ function cleanRoute(rows){
    · 이미 맞춘 구간은 다시 묻지 않고, 새로 늘어난 꼬리만 이어서 맞춘다. 요청은 1.1초에 한 번을 넘기지 않는다.
    · 서 있는 차(주차 위치)는 도로에 붙이지 않는다 — 주차장·골목 안 실제 자리를 그대로 보여 준다. */
 var SNAP={on:false,cache:{},br:{},queue:[],busy:false,last:0,ok:0,fail:0,off:0,gap:1100,chain:Promise.resolve(),prog:null,lastErr:'',newFail:0,useOld:false,noStore:false,store:null};
-/* ★[v110.110] 기본은 '끔' 으로 바꿨다(아래 gpsLines 설명 참고). 아래는 v110.72 당시의 설명이다.
+/* ★[v110.112] 이 예전 방식(SNAP)은 계속 '끔' 이다. 도로 맞춤은 새 방식(RF — gpsRuns 앞의 설명)이 맡고 기본으로 켜져 있다.
+   ★[v110.110] 기본은 '끔' 으로 바꿨다(아래 gpsLines 설명 참고). 아래는 v110.72 당시의 설명이다.
    ★[v110.72] 도로 맞춤은 끌 수 없다. 예전에는 경로 아래 '도로 맞춤 켬/끔' 을 한 번 누르면 그 브라우저에 '끔' 이 계속 남아, GPS 선이 도로 밖(주안역 옆 철길 쪽)을 지나가고 구간 사이가 회색 점선 직선으로 이어졌다 */
 try{ localStorage.removeItem('caro_snap'); }catch(e){}
 /* ★[v110.64] 한 번에 도로 지도 서버로 보내는 점 수. 서버가 'TooBig(너무 큼)' 으로 거절하면 반씩 줄여 다시 묻고, 받아 준 크기를 이 브라우저에 기억한다 (예전 : 90개 고정 → 거절되면 하루 경로 전체가 GPS 선 그대로 남아 도로 밖으로 튀어 보였다) */
@@ -3274,12 +3275,13 @@ function routeDiag(){
   try{
     var r5=function(l){ return (l||[]).map(function(q){ return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]; }); };
     var res=ROUTE_RES||{segs:[]}, dev=devOf()||'', o={ver:CARO_PAGE_VER,at:new Date().toISOString(),dev:dev,date:selDate||'',stat:ROUTE_STAT||null,jog:JOG_N||0,snap:{ok:SNAP.ok,fail:SNAP.fail,off:SNAP.off,err:SNAP.lastErr||'',cn:SNAP.cn},segs:[],shown:[]};
-    var all=[]; TW_N=0;
+    var all=[]; TW_N=0; var rfS_=RF.stat, rfH_=RF.holes; RF.stat=null; RF.holes=[];
     res.segs.forEach(function(s,si){ var k=dev+'|'+String(s[0].sid||s[0].t), e=SNAP.cache[k]||{};
       o.segs.push({k:k,pts:s.map(function(p){ return [Math.round(p.lat*1e6)/1e6,Math.round(p.lng*1e6)/1e6,p.t,(p.v==null?null:Math.round(p.v))]; }),upto:e.upto||0,
         parts:(e.parts||[]).map(function(p){ return {l:r5(p.line),c:p.c,g:p.g?r5(p.g):undefined,e:p.est?1:0}; }),br:(e.br||[]).map(function(p){ return r5(p.line); }),cov:e.cov||[],jn:e.jn||{}});
       snapSeg(s).forEach(function(p){ if(p&&p.line&&p.line.length>=2){ p._si=si; all.push(p); } }); });
-    o.tw=TW_N; o.mode=SNAP.on?'snap':'gps'; o.chk=(ROUTE_STAT&&ROUTE_STAT.chk)||null; (SNAP.on?snapAbsorb(all):all).forEach(function(p){ o.shown.push({si:p._si,k:(p.pend?'pend':(p.gps?'gps':(p.c===1?'sure':(p.c===2?'moved':(p.c===0?'weak':'etc'))))),e:p.est?1:0,l:r5(p.line)}); });   /* ★[v110.106] tw : 자른 약한 선 수 */
+    RF.stat=rfS_; RF.holes=rfH_; o.rf={on:RF.on,ok:RF.ok,rej:RF.rej,none:RF.none,fail:RF.fail,err:RF.lastErr||'',chunk:RF.chunk,stat:rfS_};
+    o.tw=TW_N; o.mode=SNAP.on?'snap':(RF.on?'rf':'gps'); o.chk=(ROUTE_STAT&&ROUTE_STAT.chk)||null; (SNAP.on?snapAbsorb(all):all).forEach(function(p){ o.shown.push({si:p._si,k:(p.pend?'pend':(p.gps?'gps':(p.c===1?'sure':(p.c===2?'moved':(p.c===0?'weak':(p.gap?'gap':(p.rf?'rf':'etc'))))))),e:p.est?1:0,l:r5(p.line)}); });   /* ★[v110.106] tw : 자른 약한 선 수 */
     var b=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='caro_route_diag_'+(dev||'dev')+'_'+(selDate||'today')+'.json';
     document.body.appendChild(a); a.click(); setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(x){} },2000);
     try{ toast('경로 진단 파일을 저장했습니다 (다운로드 폴더)'); }catch(x){}
@@ -3485,7 +3487,172 @@ function snapTrimWeak(p){
    · 속도 색은 점 자신의 속도(앞뒤 3점 가운데값)로만 정한다 — 예전에는 가장 가까운 '아무 주행의' 점 속도를 입혀 같은 길을 두 번 지난 곳에서 색이 번갈아 나왔다
    · 위성이 안 잡히는 주차장·건물 안은 기기가 계산한 추측항법 위치를 파란 점선으로 잇는다(gpsEst) — 예전에는 그 점들을 전부 버리고 도로를 따라 지어낸 점선으로 이었다
    · 도로 맞춤(OSRM)은 snapToggle() 로만 켠다 — 화면에는 단추가 없다. 켜 두면 점의 위치(위도·경도)가 외부 서버로 나간다 */
-var DR_COL='#6f9bd1', DR_MAXACC=40, GPS_MINRUN=60;
+var DR_COL='#6f9bd1', DR_MAXACC=100, GPS_MINRUN=60;   /* ★[v110.112] 40 -> 100 */
+/* ═══════════ ★[v110.112] 도로 맞춤 (새 방식 · 기본 켬) ═══════════
+   v110.110 이 도로 맞춤을 끄고 '기록된 GPS 점 그대로' 그리면서, 위성이 조금만 어긋나도 선이 도로 밖(건물 위)을 지나가고 기록이 끊긴 곳은 건물을 가로지르는 곧은 점선으로 이어졌다.
+   다시 도로 위에 그린다. 예전 방식(v110.24~106)에서 문제였던 '가지 않은 길 · 올가미 · 옆걸음(갈고리) · 3m 옆자리' 가 다시 생기지 않도록 아주 단순하게 한다 :
+     · 달린 선을 따라 35m 안팎(굽은 곳은 10m 부터)마다 닻 점을 잡고, 닻 점과 닻 점 사이 한 칸마다 도로 지도(OSRM)가 알려 준 길을 받는다.
+     · 그 길이 '기록과 같은 길' 일 때만 그 칸에 쓴다 — 두 끝과 길 전체가 기록된 선에서 한계 안 · 기록된 선도 그 길에서 한계 안 · 길이가 기록의 0.75~1.25배 · 기록에 없는 되돌아 꺾임이 없음.
+       한계는 위성 오차에 따라 12~30m (오차가 작을 때 좁게 — 나란한 옆 도로에 붙지 않는다). 하나라도 어긋나면 그 칸은 기록된 GPS 선 그대로 그린다. 받은 길을 고치거나 옆으로 옮기지 않는다.
+     · 기록이 끊긴 곳은 곧게 잇지 않는다. 600m 안이고 도로로 거의 곧게 이어질 때만 도로를 따라 회색 점선으로 잇고, 아니면 비우고 '기록 없음' 표시만 한다.
+     · 주차장 안 추측항법(파란 점선)은 도로에 맞추지 않는다 (도로 지도에 없는 곳이다).
+   좌표(위도 · 경도)만 도로 지도 서버(router.project-osrm.org)로 보낸다 — v110.109 까지와 같다. 차량 · 고객 정보는 보내지 않는다.
+   서버가 답하지 않으면 GPS 선 그대로 그리고 1분 뒤 다시 묻는다. 받은 길은 이 브라우저에 기억해 두어 같은 길을 다시 묻지 않는다. */
+var RF={on:true,legs:{},ord:[],queue:[],busy:false,ok:0,rej:0,none:0,fail:0,failT:0,lastErr:'',chunk:10,dirty:false,saveT:0,rdT:0,retryT:0,holes:[],stat:null,dv:{},chk:{},loaded:false};
+var RF_STEP=35, RF_TURN=22, RF_MIN=10, RF_GMIN=12, RF_GMAX=30, RF_BR_MAX=600, RF_KEEP=6000, RF_JOIN=2.5;
+function rfToggle(){ RF.on=!RF.on; drawRoute(); }   /* 화면 단추는 없다 — 비교가 필요할 때 콘솔에서만 (끄면 v110.110 처럼 기록된 GPS 점 그대로) */
+function rfK(p){ return Number(p.lat).toFixed(6)+','+Number(p.lng).toFixed(6); }
+function rfKey(a,b){ return rfK(a)+'>'+rfK(b); }
+/* 이 칸에서 '기록과 같은 길' 로 보는 한계(m) : 위성 오차가 작으면 좁게(나란한 옆 도로에 붙지 않게), 크면 넓게 */
+function rfGuard(a,b){ var ha=(a.hacc!=null&&isFinite(a.hacc))?Number(a.hacc):2.5, hb=(b.hacc!=null&&isFinite(b.hacc))?Number(b.hacc):2.5; return Math.max(RF_GMIN,Math.min(RF_GMAX,8+2*Math.max(ha,hb))); }
+function rfLoad(){ if(RF.loaded) return; RF.loaded=true; if(SNAP.noStore) return;
+  try{ var o=JSON.parse(localStorage.getItem('caro_rf1')||'null'); if(o&&o.v===1&&o.L){ for(var k in o.L){ var v=o.L[k]; if(v===0||v===-1||(Array.isArray(v)&&v.length>=2)){ RF.legs[k]=v; RF.ord.push(k); } } } }catch(e){} }
+function rfSave(){ if(!RF.dirty) return; RF.dirty=false; if(SNAP.noStore) return;
+  try{ if(RF.ord.length>RF_KEEP){ RF.ord.splice(0,RF.ord.length-Math.floor(RF_KEEP*0.7)).forEach(function(k){ delete RF.legs[k]; delete RF.dv[k]; delete RF.chk[k]; }); }
+    var L={}; RF.ord.forEach(function(k){ var v=RF.legs[k]; if(v!==2&&v!==undefined) L[k]=v; }); localStorage.setItem('caro_rf1',JSON.stringify({v:1,L:L})); }
+  catch(e){ try{ localStorage.removeItem('caro_rf1'); }catch(x){} } }
+function rfPut(k,v){ if(RF.legs[k]===undefined||RF.legs[k]===2) RF.ord.push(k); RF.legs[k]=v; RF.dirty=true; delete RF.dv[k]; delete RF.chk[k]; }
+/* 선이 꺾인 각도의 합(도)과 한 곳에서 가장 크게 꺾인 각도(도). 3m 안 되는 짧은 변은 건너뛴다 */
+function rfTurn(L){ var sum=0, mx=0, ph=null, a=L[0], i;
+  for(i=1;i<L.length;i++){ var b=L[i]; if(_m(a,b)<3) continue;
+    var h=Math.atan2((b[1]-a[1])*Math.cos(a[0]*0.0174532925),b[0]-a[0])*57.29578;
+    if(ph!=null){ var d=Math.abs(((h-ph)%360+540)%360-180); sum+=d; if(d>mx) mx=d; }
+    ph=h; a=b; }
+  return [sum,mx]; }
+/* 도로 지도가 준 길 line 이 기록된 선 ch 와 같은 길인가 — 같으면 둘이 가장 멀리 벌어진 거리(m), 아니면 -1 */
+function rfSame(line,ch,g){
+  var n=ch.length, lc=_lineLen(ch), ll=_lineLen(line);
+  if(_m(line[0],ch[0])>g||_m(line[line.length-1],ch[n-1])>g) return -1;
+  if(ll>lc*1.25+15||ll<lc*0.75-15) return -1;
+  var d1=snapDev(line,ch); if(d1>g) return -1;        /* 길의 어느 곳이든 기록에서 한계 넘게 벗어나면 다른 길 */
+  var d2=snapDev(ch,line); if(d2>g) return -1;        /* 기록의 어느 곳이든 길에서 한계 넘게 벗어나면(기록에 있는 굽이를 길이 건너뜀) 다른 길 */
+  var tl=rfTurn(line), tc=rfTurn(ch);
+  if(tl[1]>135&&tc[1]<100) return -1;                 /* 기록에는 없는 되돌아 꺾임 = 옆길로 들어갔다 나오는 갈고리 */
+  if(tl[0]>200&&tl[0]>tc[0]+150) return -1;           /* 기록보다 훨씬 많이 꺾인 길 */
+  return Math.max(d1,d2); }
+/* 닻 점 번호들 : 앞에서부터 차례로 정하므로 점이 뒤에 더 붙어도 앞의 닻은 바뀌지 않는다 (맨 끝 점은 언제나 닻) */
+function rfAnchors(L){
+  var A=[0], n=L.length, acc=0, h0=null, i;
+  for(i=1;i<n-1;i++){ var d=_hv(L[i-1],L[i]); acc+=d;
+    var st=Math.max(RF_STEP,Math.min(90,((Number(L[i].v)||0)/3.6)*3));
+    if(d>=1.5){ var h=Math.atan2((L[i].lng-L[i-1].lng)*Math.cos(L[i].lat*0.0174532925),L[i].lat-L[i-1].lat)*57.29578; if(h0==null) h0=h;
+      var dh=Math.abs(((h-h0)%360+540)%360-180); if(acc>=RF_MIN&&dh>=RF_TURN){ A.push(i); acc=0; h0=null; continue; } }
+    if(acc>=st){ A.push(i); acc=0; h0=null; } }
+  A.push(n-1); return A; }
+function rfRedraw(){ if(RF.rdT) return; RF.rdT=setTimeout(function(){ RF.rdT=0; try{ drawRoute(); }catch(e){ try{ console.warn('[관제] rfRedraw',e); }catch(x){} }
+    if(RF.dirty&&(!RF.queue.length||Date.now()-RF.saveT>8000)){ RF.saveT=Date.now(); rfSave(); } }, RF.queue.length?1500:60); }
+/* 아직 묻지 않은 칸들을 도로 지도 서버에 묻는다. 한 번에 점 10개(칸 9개)까지 — 묶음의 맨 앞 · 맨 뒤 칸은 앞뒤 사정을 모르는 채 맞춰지므로 쓰지 않고, 다음 묶음과 겹쳐서 다시 묻는다(묶음이 만나는 곳에 턱이 지지 않는다) */
+function rfAsk(L,A,need,ended){
+  if(RF.failT&&Date.now()-RF.failT<60000) return;
+  if(!ended&&need.length<3) return;                   /* 달리는 중 : 세 칸이 모이면 한 번에 묻는다 */
+  var m=A.length-1, gi=0, ov=(RF.chunk>=5);
+  while(gi<need.length){ var gj=gi; while(gj+1<need.length&&need[gj+1]===need[gj]+1) gj++;
+    var u=need[gi], w=need[gj], s=(ov&&u>0)?u-1:u, guard=0;
+    while(guard++<5000){
+      var e=Math.min(s+RF.chunk-2,Math.min(ov?w+1:w,m-1));
+      var o0=ov?Math.max(u,(s===0?s:s+1)):s, o1=ov?Math.min(w,(e===m-1?e:e-1)):e;
+      if(o1>=o0){ var job={pts:[L[A[s]]],ch:[],g:[],k:[],own:[]}, q, z;
+        for(q=s;q<=e;q++){ var a=L[A[q]], b=L[A[q+1]], ch=[]; for(z=A[q];z<=A[q+1];z++) ch.push([L[z].lat,L[z].lng]);
+          var k=rfKey(a,b), own=(q>=o0&&q<=o1&&RF.legs[k]===undefined); job.pts.push(b); job.ch.push(ch); job.g.push(rfGuard(a,b)); job.k.push(k); job.own.push(own); if(own) RF.legs[k]=2; }
+        if(job.own.some(function(x){ return x; })) RF.queue.push(job); }
+      if(o1>=w||e>=m-1) break;
+      s=ov?Math.max(s+1,e-1):e+1; }
+    gi=gj+1; }
+  rfPump(); }
+function rfTake(job,j){
+  var tp=Array.isArray(j.tracepoints)?j.tracepoints:[], i;
+  for(i=0;i<job.k.length;i++){ if(!job.own[i]) continue;
+    var k=job.k[i]; if(RF.legs[k]!==2) continue;
+    var A=tp[i], B=tp[i+1], line=null;
+    if(!A||!B){ rfPut(k,-1); RF.none++; continue; }                      /* 닻 점 가까이에 도로가 없다 */
+    if(A.matchings_index===B.matchings_index&&typeof A.waypoint_index==='number'&&B.waypoint_index===A.waypoint_index+1){
+      var mt=j.matchings[A.matchings_index], lg=mt&&mt.legs&&mt.legs[A.waypoint_index];
+      if(lg&&Array.isArray(lg.steps)){ line=[]; lg.steps.forEach(function(s){ ((s.geometry&&s.geometry.coordinates)||[]).forEach(function(c){ if(!isFinite(c[0])||!isFinite(c[1])) return;
+          var q=[Math.round(c[1]*1e6)/1e6,Math.round(c[0]*1e6)/1e6], z=line[line.length-1]; if(!z||z[0]!==q[0]||z[1]!==q[1]) line.push(q); }); }); } }
+    var dv=(line&&line.length>=2)?rfSame(line,job.ch[i],job.g[i]):-1;
+    if(dv>=0){ rfPut(k,line); RF.dv[k]=dv; RF.chk[k]=1; } else { rfPut(k,0); RF.rej++; }
+  } }
+function rfPump(){
+  if(RF.busy||!RF.queue.length) return; RF.busy=true;
+  var job=RF.queue.shift(), done=function(){ RF.busy=false; rfRedraw(); rfPump(); };
+  var free=function(q,v){ q.k.forEach(function(k,i){ if((q.own?q.own[i]:true)&&RF.legs[k]===2){ if(v===undefined) delete RF.legs[k]; else rfPut(k,v); } }); };
+  var co=job.pts.map(function(p){ return Number(p.lng).toFixed(6)+','+Number(p.lat).toFixed(6); }).join(';'), url;
+  if(job.br) url=ROUTE_URL+co+'?geometries=geojson&overview=full';
+  else { var rad=job.rad||0; url=SNAP_URL+co+'?geometries=geojson&overview=false&steps=true&radiuses='+job.pts.map(function(p,i){ var g=Math.max(i>0?job.g[i-1]:0,i<job.g.length?job.g[i]:0); return Math.round(Math.max(g,rad)); }).join(';'); }
+  var pr; try{ pr=osrmGet(url); }catch(e){ pr=Promise.reject(e); }
+  pr.then(function(x){ var j=x.j, code=j&&j.code;
+    if(job.br){
+      if(code==='NoRoute'||code==='NoSegment'){ free(job,-1); done(); return; }
+      if(!x.ok||code!=='Ok'||!j.routes||!j.routes.length) throw new Error('http '+x.st+(code?' '+String(code).slice(0,24):''));
+      var ln=[]; ((j.routes[0].geometry&&j.routes[0].geometry.coordinates)||[]).forEach(function(c){ if(isFinite(c[0])&&isFinite(c[1])) ln.push([Math.round(c[1]*1e6)/1e6,Math.round(c[0]*1e6)/1e6]); });
+      var a=job.pts[0], b=job.pts[1], d=_hv(a,b), len=ln.length>=2?_lineLen(ln):1e9, dt=(b.t-a.t)/1000;
+      var ok=ln.length>=2&&_m(ln[0],[a.lat,a.lng])<=25&&_m(ln[ln.length-1],[b.lat,b.lng])<=25&&len<=d*1.3+40&&(!(dt>0)||len/dt<=45);
+      free(job,ok?ln:0); RF.ok++; RF.failT=0; done(); return; }
+    if(code==='NoMatch'||code==='NoSegment'||(code==='Ok'&&(!j.matchings||!j.matchings.length))){
+      if(!job.rad){ job.rad=RF_GMAX; RF.queue.unshift(job); } else { job.k.forEach(function(k,i){ if(job.own[i]&&RF.legs[k]===2) RF.none++; }); free(job,-1); }   /* 반경을 넓혀 한 번 더 · 그래도 없으면 '도로 없음' */
+      done(); return; }
+    if(code==='TooBig'&&job.pts.length>3){ RF.chunk=Math.max(3,Math.min(RF.chunk-1,Math.ceil(job.pts.length/2)+1)); free(job,undefined);   /* 서버가 받는 점 수가 줄었다 → 다음 그리기에서 작은 묶음으로 다시 묻는다 */
+      RF.queue.forEach(function(q){ free(q,undefined); }); RF.queue=[]; done(); return; }
+    if(!x.ok||code!=='Ok') throw new Error('http '+x.st+(code?' '+String(code).slice(0,24):''));
+    rfTake(job,j); free(job,0); RF.ok++; RF.failT=0; done();
+  }).catch(function(e){ RF.fail++; RF.failT=Date.now(); RF.lastErr=String(e&&e.message||e).slice(0,60);
+    free(job,undefined); RF.queue.forEach(function(q){ free(q,undefined); }); RF.queue=[];
+    if(!RF.retryT) RF.retryT=setTimeout(function(){ RF.retryT=0; try{ drawRoute(); }catch(x){} },61000);
+    done(); });
+}
+/* 기록이 끊긴 두 점 사이를 이을 선. 곧게 잇지 않는다 — 600m 안이면 도로를 따라가는 길을 묻고, 그 길이 거의 곧은 길(곧은 거리의 1.3배 + 40m 안 · 시속 160km 안)일 때만 쓴다. 없으면 null(비워 둔다) */
+function rfHoleLine(a,b){
+  var d=_hv(a,b), k='B'+rfKey(a,b), c=RF.legs[k];
+  if(Array.isArray(c)) return c;
+  RF.holes.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(d)});
+  if(c===undefined&&d<=RF_BR_MAX&&b.t>a.t&&!(RF.failT&&Date.now()-RF.failT<60000)){ rfLoad(); if(RF.legs[k]===undefined){ RF.legs[k]=2; RF.queue.push({br:1,pts:[a,b],k:[k]}); rfPump(); } else if(Array.isArray(RF.legs[k])) return RF.legs[k]; }
+  return null; }
+/* 한 줄로 이어진 기록 점들 L → 그릴 선 조각들. 도로에 맞춘 칸은 도로 선, 나머지 칸은 기록된 GPS 선 그대로. 속도 색으로 나눈다(60m 안 되는 토막은 앞 토막 색에 붙인다) */
+function rfRun(L){
+  rfLoad();
+  var n=L.length, A=rfAnchors(L), ended=(Date.now()-L[n-1].t>120000), m=A.length-1, i, j, z, q, need=[], P=[], S=RF.stat;
+  for(i=0;i<m;i++){ var a=L[A[i]], b=L[A[i+1]], k=rfKey(a,b), c=RF.legs[k], ch=[], vs=0, vn=0;
+    for(z=A[i];z<=A[i+1];z++){ ch.push([L[z].lat,L[z].lng]); if(L[z].v!=null&&isFinite(L[z].v)){ vs+=Number(L[z].v); vn++; } }
+    var road=false;
+    if(Array.isArray(c)){
+      if(RF.chk[k]===undefined){ var dv=rfSame(c,ch,rfGuard(a,b)); RF.chk[k]=dv>=0?1:0; RF.dv[k]=dv; }   /* 기억해 둔 길도 지금 기록과 견줘 본 뒤에만 쓴다 */
+      road=(RF.chk[k]===1); }
+    else if(c===undefined&&(i<m-1||ended)) need.push(i);
+    if(road&&P.length&&P[P.length-1].road&&_m(P[P.length-1].ln[P[P.length-1].ln.length-1],c[0])>RF_JOIN) road=false;   /* 앞 칸의 도로 선과 이어지지 않는 길(다른 차로 · 다른 도로에 붙음) → 이 칸은 GPS 선 그대로 */
+    P.push({ln:road?c:ch,ch:ch,road:road,v:vn?vs/vn:null,len:_lineLen(ch),c:c,k:k});
+  }
+  if(need.length) rfAsk(L,A,need,ended);
+  /* 도로 칸 사이에 낀 GPS 칸 묶음 : 양쪽 도로 선이 서로 3m 넘게 어긋나 있는데 묶음이 짧으면(40m · 어긋남의 5배 안 됨) 뒤의 도로 칸도 GPS 선으로 돌려 묶음을 늘린다 — 짧은 거리에서 옆으로 확 꺾이는 턱(옆걸음)을 만들지 않는다 */
+  for(i=0;i<m;i++){ if(P[i].road) continue; j=i; while(j+1<m&&!P[j+1].road) j++;
+    var gN=0;
+    while(i>0&&j<m-1&&gN++<8){ var e0=P[i-1].ln[P[i-1].ln.length-1], s0=P[i].ch[0], s1=P[j+1].ln[0], lc=P[j].ch, e1=lc[lc.length-1];
+      var kx=111320*Math.cos(s0[0]*0.0174532925), ox=((e0[1]-s0[1])-(s1[1]-e1[1]))*kx, oy=((e0[0]-s0[0])-(s1[0]-e1[0]))*111320, sh=Math.sqrt(ox*ox+oy*oy), D0=0; for(q=i;q<=j;q++) D0+=P[q].len;
+      if(sh<=3||D0>=Math.max(40,5*sh)) break;
+      j++; P[j].road=false; P[j].ln=P[j].ch; while(j+1<m&&!P[j+1].road) j++; }
+    i=j; }
+  /* 도로에 맞춘 칸과 GPS 선 그대로인 칸 묶음이 만나는 곳 : GPS 선 쪽의 처음(끝) 25m 를 조금씩 옮겨 턱이 지지 않게 잇는다 */
+  for(i=0;i<m;i++){ if(P[i].road) continue; j=i; while(j+1<m&&!P[j+1].road) j++;
+    var o0=null, o1=null, fc=P[i].ch, lc2=P[j].ch;
+    if(i>0){ var e=P[i-1].ln[P[i-1].ln.length-1]; o0=[e[0]-fc[0][0],e[1]-fc[0][1]]; }
+    if(j<m-1){ var s2=P[j+1].ln[0]; o1=[s2[0]-lc2[lc2.length-1][0],s2[1]-lc2[lc2.length-1][1]]; }
+    if(o0||o1){ var D=0; for(q=i;q<=j;q++) D+=P[q].len; var R=Math.max(1,Math.min(25,D/2)), d=0;
+      for(q=i;q<=j;q++){ var cq=P[q].ch, nl=[]; for(z=0;z<cq.length;z++){ if(z) d+=_m(cq[z-1],cq[z]); var w0=o0?Math.max(0,1-d/R):0, w1=o1?Math.max(0,1-(D-d)/R):0;
+          nl.push([cq[z][0]+(o0?o0[0]*w0:0)+(o1?o1[0]*w1:0), cq[z][1]+(o0?o0[1]*w0:0)+(o1?o1[1]*w1:0)]); } P[q].ln=nl; } }
+    i=j; }
+  if(S) for(i=0;i<m;i++){ var pi=P[i]; S.legs++; S.lenAll+=pi.len; if(pi.road){ S.road++; S.lenRoad+=pi.len; if(RF.dv[pi.k]>S.maxDev) S.maxDev=RF.dv[pi.k]; } else if(pi.c===2||pi.c===undefined) S.pend++; else if(pi.c===-1) S.none++; else S.raw++; }
+  var pts=[], lg=[];      /* pts : 이어 붙인 선 · lg[x] = pts[x]→pts[x+1] 변이 속한 칸 번호 */
+  for(i=0;i<m;i++){ var l2=P[i].ln; for(z=0;z<l2.length;z++){ var pq=l2[z], t=pts[pts.length-1]; if(t&&t[0]===pq[0]&&t[1]===pq[1]) continue; if(pts.length) lg.push(i); pts.push(pq); } }
+  if(pts.length<2) return [];
+  var fv=null; for(i=0;i<m;i++) if(P[i].v!=null){ fv=P[i].v; break; }
+  if(!MAPOPT.spd||fv==null) return [{line:pts,est:false,gc:1,rf:1}];
+  var lv=fv, Bk=[]; for(i=0;i<m;i++){ if(P[i].v!=null) lv=P[i].v; Bk.push(spdBkt(lv)); }
+  var runs=[], st=0, x; for(x=1;x<=lg.length;x++){ if(x===lg.length||Bk[lg[x]]!==Bk[lg[st]]){ runs.push([st,x-1,Bk[lg[st]]]); st=x; } }
+  var rl=function(r){ var sm=0, y; for(y=r[0];y<=r[1];y++) sm+=_m(pts[y],pts[y+1]); return sm; };
+  var M=[]; runs.forEach(function(r){ var Pv=M[M.length-1]; if(Pv&&(Pv[2]===r[2]||rl(r)<GPS_MINRUN)) Pv[1]=r[1]; else M.push(r.slice()); });
+  if(M.length>1&&rl(M[0])<GPS_MINRUN){ M[1][0]=M[0][0]; M.shift(); }
+  return M.map(function(r){ return {line:pts.slice(r[0],r[1]+2),est:false,gc:1,rf:1,col:SPD_COL[r[2]]}; });
+}
+function rfCheck(){ var s=RF.stat||{}; return {rf:1,legs:s.legs||0,road:s.road||0,raw:s.raw||0,none:s.none||0,pend:s.pend||0,pct:s.lenAll>0?Math.round(100*s.lenRoad/s.lenAll):0,maxDev:Math.round((s.maxDev||0)*10)/10}; }
 /* 점 목록 L([{lat,lng,v}]) → 속도 색으로 나눈 선들. 60m 가 안 되는 짧은 토막은 앞 토막 색에 붙인다 */
 function gpsRuns(L){
   var n=L.length, pts=L.map(function(p){ return [p.lat,p.lng]; }), i, one=[{line:pts,est:false,gc:1}];
@@ -3507,9 +3674,11 @@ function gpsRuns(L){
 var GAP_COL='#8a93a0', HOLE_S=10000, HOLE_M=150;
 function gpsHole(a,b){ return snapIsGap(a,b)||((b.t-a.t)>HOLE_S&&_hv(a,b)>HOLE_M); }
 function gpsLines(s){
-  var out=[], cur=[], rp=null, push=function(){ if(cur.length>=2) gpsRuns(cur).forEach(function(x){ out.push(x); }); cur=[]; };
+  var out=[], cur=[], rp=null, push=function(){ if(cur.length>=2) (RF.on?rfRun(cur):gpsRuns(cur)).forEach(function(x){ out.push(x); }); cur=[]; };   /* ★[v110.112] */
   s.forEach(function(p){
-    if(rp&&gpsHole(rp,p)){ push(); out.push({line:[[rp.lat,rp.lng],[p.lat,p.lng]],est:true,gap:true,col:GAP_COL}); }
+    if(rp&&gpsHole(rp,p)){ push();
+      if(RF.on){ var hl=rfHoleLine(rp,p); if(hl) out.push({line:hl,est:true,gap:true,col:GAP_COL}); }   /* ★[v110.112] 끊긴 곳은 곧게 잇지 않는다(건물을 가로지른다) — 도로를 따라 이을 수 있을 때만 잇는다 */
+      else out.push({line:[[rp.lat,rp.lng],[p.lat,p.lng]],est:true,gap:true,col:GAP_COL}); }
     cur.push(p); rp=p; });
   push();
   return out;
@@ -3526,8 +3695,8 @@ function gpsEst(rows,segs){
     if(!(d.ctx==='park'||d.ctx==='cand'||d.inPark===true)) return;
     if(d.lat==null||d.lng==null) return;
     var la=Number(d.lat), lo=Number(d.lng); if(!isFinite(la)||!isFinite(lo)||la<33||la>39.5||lo<124||lo>132) return;
-    if(rtBogus(d)) return;
-    var h=(typeof d.hacc==='number'&&isFinite(d.hacc))?d.hacc:null; if(h!=null&&h>DR_MAXACC) return;
+    if(typeof d.speed==='number'&&d.speed>=200) return;   /* ★[v110.112] 오차 30m 넘는 점을 버리던 것(rtBogus)은 뺐다 — 아래 한도로만 거른다 */
+    var h=(typeof d.hacc==='number'&&isFinite(d.hacc))?d.hacc:null; if(h!=null&&h>((d.gfix===2||d.gfix===3||d.gfix===4)?40:DR_MAXACC)) return;   /* ★[v110.112] 추측항법 점은 100m 까지 · 위성으로 막 잡기 시작한 점(오차 수십 m)은 예전처럼 40m 까지 */
     var t=toMs(d.ts), k=rtIdMs(d._id); if(!t) return;
     if(k&&off[k.b]!=null){ var b2=k.ms+off[k.b]; if(t-b2>=0&&t-b2<=900000) t=b2; }
     P.push({lat:la,lng:lo,t:t,h:h});
@@ -3547,10 +3716,13 @@ function gpsEst(rows,segs){
     if(L.length>=2) lines.push(L);
     if(!lines.length||far<12) return;
     var t0=s[0].t, t1=s[s.length-1].t, pre=before(t0), post=after(t1), fl=lines[lines.length-1];
-    if(pre&&t0-pre.t<=90000&&_hv(pre,{lat:lines[0][0][0],lng:lines[0][0][1]})<=120) lines[0].unshift([pre.lat,pre.lng]); else pre=null;
-    if(post&&post.t-t1<=90000&&_hv(post,{lat:fl[fl.length-1][0],lng:fl[fl.length-1][1]})<=120) fl.push([post.lat,post.lng]); else post=null;
+    var gp=null, gq=null, dp_, dq_;   /* ★[v110.112] 앞뒤 위성 점과 이어지지 못한 빈 곳(30분 안 · 120m 넘음) → '기록 없음' 표시 자리 */
+    if(pre&&t0-pre.t<=90000&&_hv(pre,{lat:lines[0][0][0],lng:lines[0][0][1]})<=120) lines[0].unshift([pre.lat,pre.lng]);
+    else { if(pre&&t0-pre.t<=1800000){ dp_=_hv(pre,{lat:lines[0][0][0],lng:lines[0][0][1]}); if(dp_>120) gp={pos:[(pre.lat+lines[0][0][0])/2,(pre.lng+lines[0][0][1])/2],m:Math.round(dp_)}; } pre=null; }
+    if(post&&post.t-t1<=90000&&_hv(post,{lat:fl[fl.length-1][0],lng:fl[fl.length-1][1]})<=120) fl.push([post.lat,post.lng]);
+    else { if(post&&post.t-t1<=1800000){ dq_=_hv(post,{lat:fl[fl.length-1][0],lng:fl[fl.length-1][1]}); if(dq_>120) gq={pos:[(post.lat+fl[fl.length-1][0])/2,(post.lng+fl[fl.length-1][1])/2],m:Math.round(dq_)}; } post=null; }
     var big=lines[0], m=0; lines.forEach(function(x){ if(x.length>big.length) big=x; m+=_lineLen(x); });
-    out.push({lines:lines,pre:pre,post:post,t0:t0,t1:t1,maxAcc:mx,m:Math.round(m),mid:big[big.length>>1]});
+    out.push({lines:lines,pre:pre,post:post,t0:t0,t1:t1,maxAcc:mx,m:Math.round(m),mid:big[big.length>>1],gp:gp,gq:gq});
   });
   return out;
 }
@@ -3564,6 +3736,13 @@ function gpsCheck(parts,segs){
 }
 function gpsNote(st){
   var c=st&&st.chk, t=' 끔 — 기록된 GPS 점 그대로 이음';
+  if(c&&c.rf){   /* ★[v110.112] */
+    t=' 켬 — 달린 선을 도로 위로 맞춤 (전체 길이의 '+c.pct+'% · 기록에서 가장 멀리 옮긴 곳 '+c.maxDev+'m)';
+    if(c.pend) t+=' · 맞추는 중 '+c.pend+'칸(그동안은 GPS 선 그대로)';
+    if(c.raw+c.none) t+=' · 도로 지도와 맞지 않는 '+(c.raw+c.none)+'칸은 GPS 선 그대로';
+    if(RF.failT&&Date.now()-RF.failT<60000) t+=' · <b style="color:var(--bad)">도로 지도 서버 응답 없음</b> — GPS 선 그대로 표시, 1분 뒤 다시 시도'+(RF.lastErr?(' ('+esc(RF.lastErr)+')'):'');
+    return t+' · 파란 점선 = 위성 없이 추측항법으로 이은 구간 · 회색 점선 = 기록이 끊겨 도로를 따라 이은 구간(멀리 끊긴 곳은 비워 둠)';
+  }
   if(c) t+=c.bad?(' · <b style="color:var(--bad)">검사 이상 : 기록에 없는 점 '+c.bad+'개</b>'):(' (검사 : 그린 점 '+c.n+'개 모두 기록과 일치)');
   return t+' · 파란 점선 = 위성 없이 추측항법으로 이은 구간 · 회색 점선 = 기록이 끊긴 구간';
 }
@@ -3683,6 +3862,8 @@ function drawRoute(){
   { var cut=glCut(); if(cut){ RR=RR.filter(function(t){ var m=toMs(t.ts); return !m||m<=cut; }); } GL.cutT=cut||0; GL.trail=(cut&&GL.pos)?[GL.pos]:[]; GL.drawT=Date.now(); glTrailDraw(); }
   var res=cleanRoute(RR); ROUTE_STAT=res.stat; ROUTE_RES=res; ROUTE_RES_T=TELE;   /* ★[v110.42] 타임라인이 거리·최고 속도를 셀 때 다시 쓴다 */
   /* ★[v110.34] 그릴 선 목록 : {line, est}. est = 추정 구간(터널을 도로 따라 이은 것 · 도로 지도에 없는 길) → 점선 */
+  RF.holes=[]; RF.stat=(RF.on&&!SNAP.on&&!ROUTE_RAW)?{legs:0,road:0,raw:0,none:0,pend:0,lenAll:0,lenRoad:0,maxDev:0}:null;   /* ★[v110.112] */
+  { var rk_=(devOf()||'')+'|'+(selDate||''); if(RF.selK!==rk_){ RF.selK=rk_; RF.queue.forEach(function(q){ q.k.forEach(function(k,i){ if((q.own?q.own[i]:true)&&RF.legs[k]===2) delete RF.legs[k]; }); }); RF.queue=[]; } }   /* 차량 · 날짜를 바꾸면 앞 화면에서 줄 서 있던 도로 맞춤 요청은 버린다 */
   TW_N=0; var parts=[]; res.segs.forEach(function(s,si){ snapSeg(s).forEach(function(p){ if(p&&p.line&&p.line.length>=2){ p._si=si; parts.push(p); } }); });
   if(!ROUTE_RAW&&SNAP.on){ try{ parts=snapAbsorb(parts); }catch(e){ try{ console.warn('[관제] snapAbsorb',e); }catch(x){} } }   /* ★[v110.77] 같은 길을 지난 약한 선 · GPS 선은 확실한 선 하나로 합친다 */
   if(!ROUTE_RAW&&SNAP.on) for(var bi=0;bi+1<res.segs.length;bi++){ var bl=snapBridge(res.segs[bi][res.segs[bi].length-1],res.segs[bi+1][0]); if(bl&&bl.length>=2) parts.push({line:bl,est:true}); }   /* 구간 사이(터널 등)는 도로를 따라 점선으로 */
@@ -3692,7 +3873,7 @@ function drawRoute(){
   var drs=[], drl=[], drBr=function(ga,gb){ return drs.some(function(q){ return q.pre===ga&&q.post===gb; }); };
   if(!ROUTE_RAW&&!SNAP.on){
     try{ drs=gpsEst(cut?TELE.filter(function(t){ var m=toMs(t.ts); return !m||m<=cut; }):TELE,res.segs); }catch(e){ drs=[]; try{ console.warn('[관제] gpsEst',e); }catch(x){} }
-    drs.forEach(function(q){ q.lines.forEach(function(ln){ parts.push({line:ln,est:true,dr:true,col:DR_COL,_si:-1}); }); drl.push({pos:q.mid,txt:'추측항법 · 위성 없음'+(q.maxAcc>0?' · 오차 최대 '+Math.round(q.maxAcc)+'m':'')}); });
+    drs.forEach(function(q){ q.lines.forEach(function(ln){ parts.push({line:ln,est:true,dr:true,col:DR_COL,_si:-1}); }); drl.push({pos:q.mid,txt:'추측항법 · 위성 없음'+(q.maxAcc>0?' · 오차 최대 '+Math.round(q.maxAcc)+'m':'')}); if(q.gp) RF.holes.push(q.gp); if(q.gq) RF.holes.push(q.gq); });   /* ★[v110.112] */
   }
   var segs=parts.map(function(p){ return p.line; });
   /* 하루 종일 정차(이동 없음) → 선 대신 머문 위치 하나만 */
@@ -3701,15 +3882,18 @@ function drawRoute(){
     if(good.length){ var la=good.map(function(p){return p.lat;}).sort(), ln=good.map(function(p){return p.lng;}).sort(); stay=[la[la.length>>1],ln[ln.length>>1]]; } }
   /* ★[v110.17] 기록이 빠진 구간 : 두 구간 사이가 2시간 안쪽이면 점선으로 잇는다 (실제로 지나간 길은 모른다는 표시) */
   var gapsL=[]; if(!ROUTE_RAW&&!SNAP.on) for(var gi=0;gi+1<res.segs.length;gi++){ var ga=res.segs[gi][res.segs[gi].length-1], gb=res.segs[gi+1][0];
-    if(ga&&gb&&gb.t-ga.t<7200000&&_hv(ga,gb)>30&&!drBr(ga,gb)) gapsL.push([[ga.lat,ga.lng],[gb.lat,gb.lng]]); }
+    if(ga&&gb&&gb.t-ga.t<7200000&&_hv(ga,gb)>30&&!drBr(ga,gb)){
+      if(!RF.on||_hv(ga,gb)<=60) gapsL.push([[ga.lat,ga.lng],[gb.lat,gb.lng]]);
+      else { var gl_=rfHoleLine(ga,gb); if(gl_) gapsL.push(gl_); } } }   /* ★[v110.112] */
   /* ★[v110.37] 선을 비워 둔 곳(위성 점이 300m 넘게 없는 구간 = 터널·지하차도) 가운데에 작은 표시 */
   var tuns=[]; if(!ROUTE_RAW){ var tun=function(a,b){ if(a&&b&&b.t-a.t>0&&b.t-a.t<1800000&&snapIsGap(a,b)) tuns.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(_hv(a,b))}); };
-    res.segs.forEach(function(sg,si){ for(var q=1;q<sg.length;q++) tun(sg[q-1],sg[q]); if(si+1<res.segs.length) tun(sg[sg.length-1],res.segs[si+1][0]); }); }
+    res.segs.forEach(function(sg,si){ for(var q=1;q<sg.length;q++) tun(sg[q-1],sg[q]); if(si+1<res.segs.length) tun(sg[sg.length-1],res.segs[si+1][0]); });
+    if(!SNAP.on) RF.holes.forEach(function(h){ if(!tuns.some(function(t){ return _m(t.pos,h.pos)<40; })) tuns.push(h); }); }   /* ★[v110.112] 도로 맞춤이 비워 둔 끊긴 곳 · 추측항법 선 앞뒤의 빈 곳 */
   var imps=MAPOPT.ev?EVTS.filter(function(e){return e.event==='impact'&&e.lat!=null&&e.kind!=='drive';}):[];
   var refs=MAPOPT.ev?EVTS.filter(function(e){return e.event==='refuel'&&e.lat!=null&&e.lng!=null;}):[];   /* ★[v110.103] 주유가 감지된 자리 */
   var stops=[]; if(!ROUTE_RAW&&MAPOPT.ev){ try{ stops=stopList(RR); }catch(e){ stops=[]; } }   /* ★[v110.103] 90초 넘게 선 자리 */
   var ovs=MAPOPT.ev?EVTS.filter(function(e){return e.event==='overspeed'&&e.lat!=null&&e.lng!=null;}):[];   /* ★[v110.42] 과속이 난 자리 · '사건' 단추로 켜고 끈다 */   /* ★[v110.40] 급가속·급제동·급회전은 노면 충격이 아니므로 지도에 찍지 않는다(목록에는 남는다) */
-  if(!ROUTE_RAW&&!SNAP.on){ try{ res.stat.chk=gpsCheck(parts,res.segs); if(res.stat.chk.bad){ console.warn('[관제] 기록에 없는 점이 그려졌습니다',res.stat.chk); } }catch(e){} }   /* ★[v110.110] */
+  if(!ROUTE_RAW&&!SNAP.on){ try{ if(RF.on) res.stat.chk=rfCheck(); else { res.stat.chk=gpsCheck(parts,res.segs); if(res.stat.chk.bad){ console.warn('[관제] 기록에 없는 점이 그려졌습니다',res.stat.chk); } } }catch(e){} }   /* ★[v110.110] · ★[v110.112] 도로 맞춤이면 맞춘 비율 · 가장 멀리 옮긴 거리 */
   routeNote();
   if(!segs.length&&!imps.length&&!ovs.length&&!stay&&!tuns.length&&!refs.length&&!stops.length) return;
   var col=ROUTE_RAW?'#9aa3ad':'#c8a96e';
