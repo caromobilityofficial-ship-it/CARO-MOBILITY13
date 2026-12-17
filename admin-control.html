@@ -122,8 +122,8 @@ button{font-family:inherit;cursor:pointer;}
 .pkchip.cand{color:var(--warn);border-color:rgba(224,162,96,.5);background:rgba(224,162,96,.08);}
 .pkchip.out{color:var(--ok);border-color:rgba(77,177,131,.4);background:rgba(77,177,131,.07);}
 .pkchip.tunnel{color:var(--use);border-color:rgba(91,150,224,.45);background:rgba(91,150,224,.08);}
-.pkbtns{margin-left:auto;display:flex;gap:6px;}
-.pkbtn{background:var(--row);border:1px solid var(--border2);color:var(--txt);border-radius:8px;padding:4px 10px;font-size:11.5px;font-weight:700;letter-spacing:0;}
+.pkbtns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center;}   /* ★[v110.115] 좁으면 줄을 바꿔 놓는다(글자가 세로로 쪼개지지 않게) */
+.pkbtn{background:var(--row);border:1px solid var(--border2);color:var(--txt);border-radius:8px;padding:4px 10px;font-size:11.5px;font-weight:700;letter-spacing:0;white-space:nowrap;}
 .pkbtn:hover{border-color:var(--gold-dim);color:var(--gold-soft);}
 .pkwrap{position:relative;height:430px;background:var(--pk-bg);touch-action:none;cursor:grab;}
 .pkwrap:active{cursor:grabbing;}
@@ -865,7 +865,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.113';
+var CARO_PAGE_VER='110.115';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1631,6 +1631,9 @@ function renderDiag(v){
    위치(동·북)를 아는 단말(NEO-M8U 추측항법)은 실제 평면 위치로, 모르면 방위로 감은 나선으로 그린다.
    차량마다 따로 쌓고(PK[기기번호]) 브라우저에 보관해서, 새로 고쳐도 마지막 주차장 경로가 남는다. */
 var PK={}, pkAz=-32, pkTop=false, pkDrag=null;
+/* ★[v110.115] 원기둥 보기 : 천천히 저절로 돈다(초당 PK_SPIN 도). 확대(z)는 두 손가락 · 마우스 휠로 하고, 손을 떼면(마우스는 원기둥 밖으로 나가면) 원래 크기로 돌아온다.
+   만지는 동안과 손을 뗀 뒤 1.5초는 돌지 않는다. 화면에 원기둥이 안 보이거나 창이 가려져 있으면 그리지 않는다(전기 · 처리 아낌) */
+var PK_SPIN=6, PKV={z:1,fx:0,fy:0,ptrs:{},pinch:null,hold:0,backAt:0,over:false};
 function pkKey(dev){ return 'caroPk1_'+dev; }
 function pkGet(dev){
   if(PK[dev]) return PK[dev];
@@ -1666,12 +1669,12 @@ function pkIngest(dev,d){
    그날의 기록 문서(TELE)에서 주차장 안(ctx=park·cand) 보고를 모아 진입 회차(psess)별로 나눈다.
    · 새 펌웨어(v9.9-precise47~)는 1초 간격 궤적(ptrk)도 기록 문서에 남기므로 그것을 쓰고, 그 전 기록은 보고 때마다의 위치(약 3초 간격)로 그린다
    · 오늘 날짜에서는 지금까지처럼 실시간으로 그린다 */
-var PKH={key:'',list:[],idx:0};
+var PKH={key:'',list:[],idx:0,pin:false};   /* ★[v110.115] pin = 주차장 안인데도 앞서 다녀온 주차장을 골라 보는 중 */
 function pkPast(){ return !!(selDate&&selDate!==todayStr()); }
 /* ★[v110.55] 오늘 기록도 본다 — 주차장을 나오면(또는 다른 주차장에 들어가 화면 궤적이 새로 시작되면) 앞서 다녀온 주차장(예 : 지하 5층) 궤적이 원기둥에서 사라졌다.
    이제 차가 지금 주차장 안이 아니면 오늘 다녀온 주차장 기록을 보여 주고, ◀ ▶ 로 넘겨 본다 */
-function pkHistOn(){ if(pkPast()) return true; var v=null; try{ v=FLEET.find(function(x){ return x.id===selId; }); }catch(e){}
-  var inside=!!(v&&v.online&&(v.ctx==='park'||v.ctx==='cand')); return !inside&&PKH.list.length>0; }
+function pkInside(){ var v=null; try{ v=FLEET.find(function(x){ return x.id===selId; }); }catch(e){} return !!(v&&v.online&&(v.ctx==='park'||v.ctx==='cand')); }
+function pkHistOn(){ if(pkPast()) return true; if(PKH.pin&&PKH.list.length) return true; return !pkInside()&&PKH.list.length>0; }
 function pkHistBuild(){
   var dev=devOf(), key=(dev||'')+'|'+(selDate||'')+'|'+TELE.length+'|'+(TELE.length?(TELE[0]._id||''):'');
   if(key===PKH.key) return; var keep=(PKH.key.split('|').slice(0,2).join('|')===key.split('|').slice(0,2).join('|'));
@@ -1702,7 +1705,16 @@ function pkHistBuild(){
   if(PKH.idx<0||PKH.idx>=PKH.list.length) PKH.idx=PKH.list.length-1;
 }
 function pkHistCur(){ return (pkHistOn()&&PKH.list.length)?PKH.list[Math.max(0,Math.min(PKH.idx,PKH.list.length-1))]:null; }
-function pkHistNav(d){ if(!PKH.list.length) return; PKH.idx=Math.max(0,Math.min(PKH.list.length-1,PKH.idx+d)); pkRender(); }
+/* ★[v110.115] ◀ ▶ : 주차장 안(실시간)일 때도 오늘 앞서 다녀온 주차장을 넘겨 본다. 맨 끝에서 ▶ 를 누르면 '지금' 으로 돌아온다 */
+/* 지금 들어가 있는 주차장의 기록이 목록 끝에 있으면 그 자리(넘겨 볼 '앞서 다녀온 주차장' 에서는 뺀다). 없으면 -1 */
+function pkLiveIdx(){ if(pkPast()||!pkInside()) return -1; var n=PKH.list.length; if(!n) return -1; var v=null; try{ v=selV(); }catch(e){} var last=PKH.list[n-1];
+  if(v&&v.psess!=null&&last.sess!=null&&Math.floor(Number(last.sess)/1000)===Math.floor(Number(v.psess)/1000)&&Number(last.sess)===Number(v.psess)) return n-1;
+  return (Date.now()-last.t1<300000)?n-1:-1; }
+function pkHistNav(d){ var n=PKH.list.length; if(!n) return; var live=!pkPast()&&pkInside(), li=pkLiveIdx(), lastPrev=(li>=0)?li-1:n-1;
+  if(live&&!PKH.pin){ if(d<0&&lastPrev>=0){ PKH.pin=true; PKH.idx=lastPrev; } }
+  else if(live&&PKH.pin){ var ni=PKH.idx+d; if(ni>lastPrev) PKH.pin=false; else PKH.idx=Math.max(0,ni); }
+  else { PKH.pin=false; PKH.idx=Math.max(0,Math.min(n-1,PKH.idx+d)); }
+  PKV.z=1; pkRender(); }
 function pkHm(t){ var d=new Date(t); return d.getHours()+':'+_pad(d.getMinutes()); }
 function pkRot(d){ pkAz+=d; pkDraw(); }
 function pkTilt(){ pkTop=!pkTop; var b=$('pktilt'); if(b) b.textContent=pkTop?'비스듬히':'위에서'; pkDraw(); }
@@ -1713,10 +1725,13 @@ function pkRender(){
   if(chip){ var c=v?v.ctx:'', lab={park:'주차장 안',cand:'실내 확인중',out:'실외',tunnel:'터널·지하차도',unknown:'기준 없음'}[c]||'—';
     if(v&&v.lift) lab='주차장 안 · 승강기'; chip.textContent=lab; chip.className='pkchip '+(c||''); }
   try{ pkHistBuild(); }catch(e){ console.warn('pkh',e); }
-  var hist=pkHistOn(), ho=hist?pkHistCur():null, nH=PKH.list.length;
-  { var b1=$('pkprev'), b2=$('pknext'), hl=$('pkhlab'), show=(hist&&nH>1);
-    if(b1){ b1.style.display=show?'':'none'; b1.disabled=!(PKH.idx>0); } if(b2){ b2.style.display=show?'':'none'; b2.disabled=!(PKH.idx<nH-1); }
-    if(hl){ hl.style.display=show?'':'none'; hl.textContent=show?((PKH.idx+1)+' / '+nH):''; } }
+  if(PKH.pin&&(pkPast()||!pkInside())) PKH.pin=false;   /* ★[v110.115] 주차장을 나오면 '골라 보는 중' 은 풀고 예전처럼 다녀온 기록을 보인다 */
+  var hist=pkHistOn(), ho=hist?pkHistCur():null, nH=PKH.list.length, liveNow=!pkPast()&&pkInside(), liI=pkLiveIdx(), nPrev=(liI>=0)?liI:nH;
+  if(PKH.pin&&PKH.idx>nPrev-1) PKH.idx=Math.max(0,nPrev-1);
+  { var b1=$('pkprev'), b2=$('pknext'), hl=$('pkhlab'), show=liveNow?(nPrev>0):(hist&&nH>1);
+    if(b1){ b1.style.display=show?'':'none'; b1.disabled=hist?!(PKH.idx>0):!(nPrev>0); b1.title=(liveNow&&!PKH.pin)?'오늘 앞서 다녀온 주차장 보기':'그날의 앞 주차장 기록'; }
+    if(b2){ b2.style.display=show?'':'none'; b2.disabled=liveNow?!PKH.pin:!(PKH.idx<nH-1); b2.title=(liveNow&&PKH.pin&&PKH.idx>=nPrev-1)?'지금 주차장(실시간)으로 돌아가기':'그날의 다음 주차장 기록'; }
+    if(hl){ hl.style.display=show?'':'none'; hl.textContent=show?(liveNow?(PKH.pin?((PKH.idx+1)+'/'+nPrev+' · ▶지금'):('앞서 '+nPrev+'곳')):((PKH.idx+1)+' / '+nH)):''; } }
   if(hist&&chip){ chip.textContent=pkPast()?('지난 기록 · '+selDate.slice(5).replace('-','/')):('오늘 다녀온 주차장 · '+(ho?pkHm(ho.t0):'')); chip.className='pkchip'; }
   var live=!hist&&!!(v&&v.online&&(v.ctx==='park'||v.ctx==='cand'));
   if(hist&&ho){ var lp=ho.pts[ho.pts.length-1], dur=Math.round((ho.t1-ho.t0)/1000), pm=0;
@@ -1777,7 +1792,7 @@ function pkDraw(){
   var k0=Math.floor(a0/FH-0.35), k1=Math.ceil(a1/FH+0.35); if(k1-k0<2){ if(a1>1) k1=k0+2; else k0=k1-2; }
   var zLo=k0*FH, zHi=k1*FH;
   /* 화면 배치 */
-  var padL=18, padR=112, padT=(live?30:46), padB=30, el=pkTop?1.0:0.36;   /* ★[v110.27] 머리글이 한 줄(주차 중)·두 줄(지난 기록)일 때 그만큼 위를 비운다 — 원기둥 윗선과 글자가 겹치던 것 */
+  var padR=Math.round(Math.max(80,Math.min(112,W*0.24))), padL=padR, padT=(live?30:46), padB=Math.max(30,padT), el=pkTop?1.0:0.36, ENT=(W>=470)?' · 입구 높이':' · 입구';   /* ★[v110.115] 왼쪽도 오른쪽(층 이름 자리)만큼 비워 원기둥이 칸 가운데에 온다 · 위아래 여백을 같게 · 좁은 칸은 층 이름을 짧게 */   /* ★[v110.27] 머리글이 한 줄(주차 중)·두 줄(지난 기록)일 때 그만큼 위를 비운다 — 원기둥 윗선과 글자가 겹치던 것 */
   var cw=W-padL-padR, s=Math.min((cw/2-6)/R, (H-padT-padB)*(pkTop?0.5:0.30)/(R*el));
   var ry=R*s*el, zs=pkTop?0:Math.min((H-padT-padB-2*ry)/(zHi-zLo), 150/FH);   /* 높이는 화면에 맞춰 늘린다(층 사이가 잘 보이게) — 한 층 최대 150px */
   var cxp=padL+cw/2, base=pkTop?(padT+(H-padT-padB)/2):(H-padB-ry-((H-padT-padB-2*ry)-(zHi-zLo)*zs)/2);
@@ -1790,6 +1805,7 @@ function pkDraw(){
     g.setLineDash([]);    g.beginPath(); g.ellipse(cxp,cy,R*s,ry,0,0,Math.PI); g.stroke(); return cy; } /* 앞쪽 반 */
   var curF=(live&&typeof v.floor==='number')?v.floor:((hist&&typeof o.floor==='number')?o.floor:null), last=pts[pts.length-1];
   var cur=live?{e:(v.relOk?v.relE:last.e),n:(v.relOk?v.relN:last.n),a:(typeof v.alt==='number'?v.alt:last.a),h:(typeof v.heading==='number'?v.heading:last.h)}:last;
+  var ZM=PKV.z>1.001; if(ZM) g.setTransform(dpr*PKV.z,0,0,dpr*PKV.z,dpr*PKV.fx*(1-PKV.z),dpr*PKV.fy*(1-PKV.z));   /* ★[v110.115] 확대 */
   /* 원기둥 옆선 + 층 원판 */
   if(!pkTop){ g.strokeStyle=LINE; g.lineWidth=1; g.beginPath(); g.moveTo(cxp-R*s,base-(zHi-zLo)*zs); g.lineTo(cxp-R*s,base); g.moveTo(cxp+R*s,base-(zHi-zLo)*zs); g.lineTo(cxp+R*s,base); g.stroke(); }
   /* ★[v110.55] 원기둥 층 이름 : 기기가 실제로 판정한 층과 그때의 높이(건물 기억으로 기준을 옮긴 주차장에서도 맞게). 예전 : 높이 ÷ 3m 로 붙여서, 기준을 9m 옮긴 건물을 나올 때 입구가 '4층' 으로 보였다 */
@@ -1798,13 +1814,13 @@ function pkDraw(){
     if(pkTop&&!isCa) continue;
     var cya=ring(an.z, isCa?GOLD:(an.c===1?GRND:LINE), isCa?1.8:(an.c===1?1.4:1.1), isCa?'rgba(200,169,110,.10)':(an.c===1?'rgba(77,177,131,.05)':null));
     if(!pkTop){ g.textAlign='left'; g.textBaseline='middle'; g.font=(isCa?'700 ':'600 ')+'13px '+NUM; g.fillStyle=isCa?GOLD:(an.c===1?GRNDT:MUTED);
-      g.fillText(floorStr(an.c)+(an.c===1?' · 입구 높이':''), cxp+R*s+10, cya-1); } }
+      g.fillText(floorStr(an.c)+(an.c===1?ENT:''), cxp+R*s+10, cya-1); } }
   for(var k=k0;k<=k1;k++){ var code=1+k, z=k*FH, isG=(k===0), isC=(curF!=null&&Math.round(curF)===code);
     if(anc.length){ var near=anc.some(function(an){ return Math.abs(an.z-z)<FH*0.45; }); if(near||pkTop) continue; ring(z, LINE, 0.6, null); continue; }   /* 기기가 판정한 층이 있으면 그 층만 이름을 붙이고, 나머지 높이는 옅은 줄만 */
     if(pkTop&&!isC&&!(curF==null&&isG)) continue;
     var cy=ring(z, isC?GOLD:(isG?GRND:LINE), isC?1.8:(isG?1.4:1), isC?'rgba(200,169,110,.10)':(isG?'rgba(77,177,131,.05)':null));
     if(!pkTop){ g.textAlign='left'; g.textBaseline='middle'; g.font=(isC?'700 ':'600 ')+'13px '+NUM; g.fillStyle=isC?GOLD:(isG?GRNDT:MUTED);
-      g.fillText(floorStr(code)+(isG?' · 입구 높이':''), cxp+R*s+10, cy-1);
+      g.fillText(floorStr(code)+(isG?ENT:''), cxp+R*s+10, cy-1);
       g.font='400 10.5px '+NUM; g.fillStyle=SUB; g.fillText((z>=0?'+':'')+z.toFixed(1)+' m', cxp+R*s+10, cy+12); } }
   /* 입구 */
   var zE=(FMx['1']!=null)?FMx['1']:0;   /* 입구 높이 = 기기가 1층으로 판정한 높이 (건물 기억으로 기준을 옮긴 주차장) */
@@ -1837,22 +1853,51 @@ function pkDraw(){
   if(lbY-18<padT-14) lbY=pc.y+26;                                                   /* 위에 자리가 없으면 점 아래에 쓴다 */
   g.fillStyle=LT?'rgba(255,255,255,.88)':'rgba(21,22,26,.82)'; g.fillRect((lbR?lbX-lbW:lbX)-4, lbY-17, lbW+8, 19);   /* ★[v110.27] 글자 뒤 바탕 — 층 선·경로와 겹쳐도 읽힌다 */
   g.fillStyle=col; g.fillText(lbT, lbX, lbY);
+  if(ZM) g.setTransform(dpr,0,0,dpr,0,0);
   /* 머리글 · 눈금 */
   g.textAlign='left'; g.textBaseline='top'; g.font='500 11.5px '+FONT; g.fillStyle=MUTED;
   g.fillText(useRel?('실제 위치(입구 기준) · 원기둥 반지름 '+R+' m'):'위치 신호 없음 — 방위(회전)로 감아 표시', 12, 8);
   if(hist){ g.fillStyle=USE; g.fillText(selDate+' '+pkHm(o.t0)+' ~ '+pkHm(o.t1)+' 주차장 기록'+(PKH.list.length>1?(' ('+(PKH.idx+1)+'/'+PKH.list.length+')'):'')+(o.detail?'':' · 보고 간격(약 3초) 위치'), 12, 24); }
   else if(!live) { g.fillStyle=BAD; g.fillText(o.end?('지난 주차장 기록 · '+ago(new Date(o.end))+' 출차'):'지난 주차장 기록', 12, 24); }
-  if(useRel){ var bl=10*s; g.strokeStyle=MUTED; g.lineWidth=1.5; g.beginPath(); g.moveTo(12,H-14); g.lineTo(12+bl,H-14); g.moveTo(12,H-18); g.lineTo(12,H-10); g.moveTo(12+bl,H-18); g.lineTo(12+bl,H-10); g.stroke();
-    g.font='500 10.5px '+NUM; g.textBaseline='bottom'; g.fillStyle=MUTED; g.fillText('10 m', 12+bl+6, H-8);
+  /* ★[v110.115] 아래 글씨 : 10 m 눈금과 사용법을 한 줄로 원기둥 아래 가운데에 */
+  var hint=(PKV.z>1.001)?('확대 '+PKV.z.toFixed(1)+'배 · 손을 떼면 원래대로'):'끌어서 돌리기 · 두 손가락·휠로 확대';
+  g.font='400 10.5px '+FONT; var hw=g.measureText(hint).width, bl=useRel?Math.min(10*s*PKV.z,W*0.35):0; g.font='500 10.5px '+NUM; var tw=useRel?g.measureText('10 m').width:0;
+  var fw=(useRel?bl+6+tw+16:0)+hw, fx=Math.max(8,Math.min(W-8-fw,cxp-fw/2)), fy=H-10;
+  if(useRel){ g.strokeStyle=MUTED; g.lineWidth=1.5; g.beginPath(); g.moveTo(fx,fy-4); g.lineTo(fx+bl,fy-4); g.moveTo(fx,fy-8); g.lineTo(fx,fy); g.moveTo(fx+bl,fy-8); g.lineTo(fx+bl,fy); g.stroke();
+    g.textAlign='left'; g.textBaseline='bottom'; g.fillStyle=MUTED; g.fillText('10 m', fx+bl+6, fy+2); }
+  g.textAlign='left'; g.textBaseline='bottom'; g.font='400 10.5px '+FONT; g.fillStyle=SUB; g.fillText(hint, fx+(useRel?bl+6+tw+16:0), fy+2);
+  if(useRel){
     /* 북쪽 화살표 */
     var nx=cxp-R*s+16, ny=padT+18, vx=-sa, vy=-ca*el, vl=Math.sqrt(vx*vx+vy*vy)||1; g.strokeStyle=GREY; g.lineWidth=1.6; g.beginPath(); g.moveTo(nx-vx/vl*10,ny-vy/vl*10); g.lineTo(nx+vx/vl*12,ny+vy/vl*12); g.stroke();
     g.font='700 10.5px '+NUM; g.textAlign='center'; g.textBaseline='middle'; g.fillStyle=GREY; g.fillText('N', nx+vx/vl*21, ny+vy/vl*21); }
-  g.textAlign='right'; g.textBaseline='bottom'; g.font='400 10.5px '+FONT; g.fillStyle=SUB; g.fillText('끌어서 돌려 보기', W-10, H-8);
 }
 (function(){ var b=$('pkwrap'); if(!b) return;
-  b.addEventListener('pointerdown',function(e){ pkDrag={x:e.clientX,az:pkAz}; try{ b.setPointerCapture(e.pointerId); }catch(_){} });
-  b.addEventListener('pointermove',function(e){ if(!pkDrag) return; pkAz=pkDrag.az+(e.clientX-pkDrag.x)*0.5; pkDraw(); });
-  ['pointerup','pointercancel','pointerleave'].forEach(function(t){ b.addEventListener(t,function(){ pkDrag=null; }); });
+  var pos=function(e){ var r=b.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top,cx:e.clientX}; };
+  var two=function(){ var k=Object.keys(PKV.ptrs); if(k.length<2) return null; var a=PKV.ptrs[k[0]], c=PKV.ptrs[k[1]]; return {d:Math.max(1,Math.sqrt((a.x-c.x)*(a.x-c.x)+(a.y-c.y)*(a.y-c.y))),x:(a.x+c.x)/2,y:(a.y+c.y)/2}; };
+  var nP=function(){ return Object.keys(PKV.ptrs).length; };
+  b.addEventListener('pointerdown',function(e){ var p=pos(e); PKV.ptrs[e.pointerId]=p; try{ b.setPointerCapture(e.pointerId); }catch(_){} PKV.hold=Infinity;
+    if(nP()===1){ pkDrag={x:e.clientX,az:pkAz}; PKV.pinch=null; }
+    else if(nP()===2){ pkDrag=null; var q=two(); PKV.pinch={d0:q.d,z0:PKV.z}; if(PKV.z<=1.001){ PKV.fx=q.x; PKV.fy=q.y; } } });
+  b.addEventListener('pointermove',function(e){ if(e.pointerType==='mouse') PKV.over=true; if(!PKV.ptrs[e.pointerId]) return; PKV.ptrs[e.pointerId]=pos(e);
+    if(PKV.pinch){ var q=two(); if(q){ var z=Math.max(1,Math.min(6,PKV.pinch.z0*q.d/PKV.pinch.d0)); if(PKV.z<=1.001&&z>1.001){ PKV.fx=q.x; PKV.fy=q.y; } PKV.z=z; pkDraw(); } return; }
+    if(pkDrag){ pkAz=pkDrag.az+(e.clientX-pkDrag.x)*0.5/Math.max(1,PKV.z); pkDraw(); } });
+  var up=function(e){ if(!PKV.ptrs[e.pointerId]) return; delete PKV.ptrs[e.pointerId]; var n=nP();
+    if(n<2) PKV.pinch=null;
+    if(n===1){ var k=Object.keys(PKV.ptrs)[0]; pkDrag={x:PKV.ptrs[k].cx,az:pkAz}; }
+    if(n===0){ pkDrag=null; PKV.hold=Date.now()+1500; if(e.pointerType!=='mouse') PKV.backAt=Date.now(); } };   /* 손가락을 모두 떼면 원래 크기로 */
+  ['pointerup','pointercancel'].forEach(function(t){ b.addEventListener(t,up); });
+  b.addEventListener('pointerleave',function(e){ if(e.pointerType==='mouse'){ PKV.over=false; PKV.backAt=Date.now(); if(!nP()) PKV.hold=Date.now()+1500; } else up(e); });   /* 마우스가 원기둥 밖으로 나가면 원래 크기로 */
+  b.addEventListener('wheel',function(e){ e.preventDefault(); var p=pos(e); var z=Math.max(1,Math.min(6,PKV.z*Math.exp(-e.deltaY*0.0015)));
+    if(PKV.z<=1.001&&z>1.001){ PKV.fx=p.x; PKV.fy=p.y; } PKV.z=z; PKV.over=true; PKV.hold=Date.now()+1500; PKV.backAt=Infinity; pkDraw(); },{passive:false});
+  /* 저절로 돌기 · 원래 크기로 돌아오기 : 원기둥이 보일 때만 (초당 약 20번) */
+  var last=0; var step=function(ts){ requestAnimationFrame(step);
+    var c=$('pkcard'); if(!c||c.style.display==='none'||!b.clientWidth||document.hidden){ last=0; return; }
+    if(last&&ts-last<45) return; var dt=last?Math.min(0.2,(ts-last)/1000):0; last=ts; if(!dt) return;
+    var now=Date.now(), touching=nP()>0, zoomHeld=touching||(PKV.over&&now<PKV.backAt), dirty=false;
+    if(!zoomHeld&&PKV.z>1.001&&now>=PKV.backAt){ PKV.z=1+(PKV.z-1)*Math.pow(0.002,dt); if(PKV.z<1.004) PKV.z=1; dirty=true; }
+    if(!touching&&PKV.z<=1.001&&now>=PKV.hold&&PK_SPIN>0){ pkAz+=PK_SPIN*dt; if(pkAz>3600||pkAz<-3600) pkAz=pkAz%360; dirty=true; }
+    if(dirty){ try{ pkDraw(); }catch(x){} } };
+  if(window.requestAnimationFrame) requestAnimationFrame(step);
   window.addEventListener('resize',function(){ try{ pkDraw(); }catch(e){} });
   try{ if(window.ResizeObserver) new ResizeObserver(function(){ try{ pkDraw(); }catch(e){} }).observe(b); }catch(e){}   /* 카드 높이가 지도에 맞춰 바뀔 때 다시 그림 */
 })();
@@ -3542,6 +3587,11 @@ var DR_COL='#6f9bd1', DR_MAXACC=100, GPS_MINRUN=60;   /* ★[v110.112] 40 -> 100
    서버가 답하지 않으면 GPS 선 그대로 그리고 1분 뒤 다시 묻는다. 받은 길은 이 브라우저에 기억해 두어 같은 길을 다시 묻지 않는다. */
 var RF={on:true,legs:{},ord:[],queue:[],busy:false,ok:0,rej:0,none:0,fail:0,failT:0,lastErr:'',chunk:10,dirty:false,saveT:0,rdT:0,retryT:0,holes:[],stat:null,dv:{},chk:{},loaded:false};
 var RF_STEP=35, RF_TURN=22, RF_MIN=10, RF_GMIN=12, RF_GMAX=30, RF_BR_MAX=600, RF_KEEP=6000, RF_JOIN=2.5;
+/* ★[v110.115] 터널·지하차도 : 기록이 끊긴 긴 구간(600m ~ 25km)도 두 끝에서 시속 25km 넘게 달리고 있었고, 걸린 시간으로 따진 평균 속도가 시속 15~140km 이면 도로 지도에 길을 묻는다.
+   받은 길이 곧은 거리의 1.25배 + 300m 안이고 두 끝이 기록점에서 60m 안일 때만 점선으로 그린다(12/17 신월여의 지하차도 7km — 예전에는 비워 두고 '기록 없음 7.0km' 만 보였다) */
+var RF_TUN_MAX=25000;
+function rfTunOk(a,b){ var d=_hv(a,b), dt=(b.t-a.t)/1000; if(!(d>RF_BR_MAX&&d<=RF_TUN_MAX&&dt>0&&dt<=1800)) return false;
+  var va=Number(a.v), vb=Number(b.v), vm=d/dt*3.6; return isFinite(va)&&isFinite(vb)&&va>=25&&vb>=25&&vm>=15&&vm<=140; }
 function rfToggle(){ RF.on=!RF.on; drawRoute(); }   /* 화면 단추는 없다 — 비교가 필요할 때 콘솔에서만 (끄면 v110.110 처럼 기록된 GPS 점 그대로) */
 function rfK(p){ return Number(p.lat).toFixed(6)+','+Number(p.lng).toFixed(6); }
 function rfKey(a,b){ return rfK(a)+'>'+rfK(b); }
@@ -3628,7 +3678,8 @@ function rfPump(){
       if(!x.ok||code!=='Ok'||!j.routes||!j.routes.length) throw new Error('http '+x.st+(code?' '+String(code).slice(0,24):''));
       var ln=[]; ((j.routes[0].geometry&&j.routes[0].geometry.coordinates)||[]).forEach(function(c){ if(isFinite(c[0])&&isFinite(c[1])) ln.push([Math.round(c[1]*1e6)/1e6,Math.round(c[0]*1e6)/1e6]); });
       var a=job.pts[0], b=job.pts[1], d=_hv(a,b), len=ln.length>=2?_lineLen(ln):1e9, dt=(b.t-a.t)/1000;
-      var ok=ln.length>=2&&_m(ln[0],[a.lat,a.lng])<=25&&_m(ln[ln.length-1],[b.lat,b.lng])<=25&&len<=d*1.3+40&&(!(dt>0)||len/dt<=45);
+      var ok=(d>RF_BR_MAX)?(ln.length>=2&&_m(ln[0],[a.lat,a.lng])<=60&&_m(ln[ln.length-1],[b.lat,b.lng])<=60&&len<=d*1.25+300&&dt>0&&len/dt<=40&&len/dt>=4)   /* ★[v110.115] 긴 터널 구간 */
+        :(ln.length>=2&&_m(ln[0],[a.lat,a.lng])<=25&&_m(ln[ln.length-1],[b.lat,b.lng])<=25&&len<=d*1.3+40&&(!(dt>0)||len/dt<=45));
       free(job,ok?ln:0); RF.ok++; RF.failT=0; done(); return; }
     if(code==='NoMatch'||code==='NoSegment'||(code==='Ok'&&(!j.matchings||!j.matchings.length))){
       if(!job.rad){ job.rad=RF_GMAX; RF.queue.unshift(job); } else { job.k.forEach(function(k,i){ if(job.own[i]&&RF.legs[k]===2) RF.none++; }); free(job,-1); }   /* 반경을 넓혀 한 번 더 · 그래도 없으면 '도로 없음' */
@@ -3645,9 +3696,9 @@ function rfPump(){
 /* 기록이 끊긴 두 점 사이를 이을 선. 곧게 잇지 않는다 — 600m 안이면 도로를 따라가는 길을 묻고, 그 길이 거의 곧은 길(곧은 거리의 1.3배 + 40m 안 · 시속 160km 안)일 때만 쓴다. 없으면 null(비워 둔다) */
 function rfHoleLine(a,b){
   var d=_hv(a,b), k='B'+rfKey(a,b), c=RF.legs[k];
-  if(Array.isArray(c)) return c;
+  if(Array.isArray(c)){ if(d>RF_BR_MAX) RF.holes.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(d),br:true}); return c; }   /* ★[v110.115] 긴 터널 구간을 이었으면 '도로 지도로 이은 길' 표시 */
   RF.holes.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(d)});
-  if(c===undefined&&d<=RF_BR_MAX&&b.t>a.t&&!(RF.failT&&Date.now()-RF.failT<60000)){ rfLoad(); if(RF.legs[k]===undefined){ RF.legs[k]=2; RF.queue.push({br:1,pts:[a,b],k:[k]}); rfPump(); } else if(Array.isArray(RF.legs[k])) return RF.legs[k]; }
+  if(c===undefined&&(d<=RF_BR_MAX||rfTunOk(a,b))&&b.t>a.t&&!(RF.failT&&Date.now()-RF.failT<60000)){ rfLoad(); if(RF.legs[k]===undefined){ RF.legs[k]=2; RF.queue.push({br:1,pts:[a,b],k:[k]}); rfPump(); } else if(Array.isArray(RF.legs[k])) return RF.legs[k]; }
   return null; }
 /* 한 줄로 이어진 기록 점들 L → 그릴 선 조각들. 도로에 맞춘 칸은 도로 선, 나머지 칸은 기록된 GPS 선 그대로. 속도 색으로 나눈다(60m 안 되는 토막은 앞 토막 색에 붙인다) */
 function rfRun(L){
@@ -3928,7 +3979,7 @@ function drawRoute(){
       if(!RF.on||_hv(ga,gb)<=60) gapsL.push([[ga.lat,ga.lng],[gb.lat,gb.lng]]);
       else { var gl_=rfHoleLine(ga,gb); if(gl_) gapsL.push(gl_); } } }   /* ★[v110.112] */
   /* ★[v110.37] 선을 비워 둔 곳(위성 점이 300m 넘게 없는 구간 = 터널·지하차도) 가운데에 작은 표시 */
-  var tuns=[]; if(!ROUTE_RAW){ var tun=function(a,b){ if(a&&b&&b.t-a.t>0&&b.t-a.t<1800000&&snapIsGap(a,b)) tuns.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(_hv(a,b))}); };
+  var tuns=[]; if(!ROUTE_RAW){ var tun=function(a,b){ if(a&&b&&b.t-a.t>0&&b.t-a.t<1800000&&snapIsGap(a,b)){ var bk_=(RF.on&&!SNAP.on)?RF.legs['B'+rfKey(a,b)]:null; tuns.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(_hv(a,b)),br:Array.isArray(bk_)&&_hv(a,b)>RF_BR_MAX}); } };   /* ★[v110.115] br = 도로 지도로 이은 긴 터널 구간 */
     res.segs.forEach(function(sg,si){ for(var q=1;q<sg.length;q++) tun(sg[q-1],sg[q]); if(si+1<res.segs.length) tun(sg[sg.length-1],res.segs[si+1][0]); });
     if(!SNAP.on) RF.holes.forEach(function(h){ if(!tuns.some(function(t){ return _m(t.pos,h.pos)<40; })) tuns.push(h); }); }   /* ★[v110.112] 도로 맞춤이 비워 둔 끊긴 곳 · 추측항법 선 앞뒤의 빈 곳 */
   var imps=MAPOPT.ev?EVTS.filter(function(e){return e.event==='impact'&&e.lat!=null&&e.kind!=='drive';}):[];
@@ -3949,7 +4000,7 @@ function drawRoute(){
     var add=function(pos,html,ya){ var ov=new kakao.maps.CustomOverlay({position:new kakao.maps.LatLng(pos[0],pos[1]),content:html,yAnchor:ya||1.4}); ov.setMap(kmap); routeObjs.push(ov); };
     if(s0&&!ROUTE_RAW) add(s0,tag('출발','#2e9e5b'));   /* ★[v110.30] '도착' 표시는 없앴다 — 달리는 동안 경로 끝을 따라다니며 계속 떴다 */
     if(stay) add(stay,tag('머문 위치 (이동 없음)','#5a6270'));
-    tuns.forEach(function(t){ add(t.pos,'<div style="background:rgba(60,66,76,.88);color:#e8eaee;font-size:10px;font-weight:600;padding:1px 6px;border-radius:8px;white-space:nowrap;pointer-events:none">기록 없음 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 터널·지하·통신 끊김</div>',0.5); });
+    tuns.forEach(function(t){ add(t.pos,'<div style="background:rgba(60,66,76,.88);color:#e8eaee;font-size:10px;font-weight:600;padding:1px 6px;border-radius:8px;white-space:nowrap;pointer-events:none">'+(t.br?'터널·지하차도 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 도로 지도로 이은 길(점선)':'기록 없음 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 터널·지하·통신 끊김')+'</div>',0.5); });
     drl.forEach(function(t){ add(t.pos,'<div style="background:rgba(70,100,140,.88);color:#eaf1fb;font-size:10px;font-weight:600;padding:1px 6px;border-radius:8px;white-space:nowrap;pointer-events:none">'+esc(t.txt)+'</div>',0.5); });   /* ★[v110.110] */
     /* ★[v110.30] 충격 표시를 단순하게 : 작은 점 + 흰 바탕의 얇은 글자표 (이모지·빨간 알약 없앰) */
     var impTag=function(txt){ return '<div style="position:relative;width:8px;height:8px;pointer-events:none"><span style="position:absolute;left:0;top:0;width:8px;height:8px;box-sizing:border-box;border-radius:50%;background:#e0705e;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)"></span>'
@@ -3973,7 +4024,7 @@ function drawRoute(){
     var mk=function(pos,txt,c){ routeObjs.push(L.circleMarker(pos,{radius:7,color:c,fillColor:c,fillOpacity:0.9}).bindTooltip(txt,{permanent:true,direction:'top'}).addTo(lmap)); };
     if(s0&&!ROUTE_RAW) mk(s0,'출발','#2e9e5b');
     if(stay) mk(stay,'머문 위치 (이동 없음)','#5a6270');
-    tuns.forEach(function(t){ routeObjs.push(L.circleMarker(t.pos,{radius:2,color:'#5a6270',fillColor:'#5a6270',fillOpacity:0.9}).bindTooltip('기록 없음 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 터널·지하·통신 끊김',{permanent:true,direction:'top'}).addTo(lmap)); });
+    tuns.forEach(function(t){ routeObjs.push(L.circleMarker(t.pos,{radius:2,color:'#5a6270',fillColor:'#5a6270',fillOpacity:0.9}).bindTooltip(t.br?('터널·지하차도 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 도로 지도로 이은 길(점선)'):('기록 없음 '+(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m')+' · 터널·지하·통신 끊김'),{permanent:true,direction:'top'}).addTo(lmap)); });
     drl.forEach(function(t){ routeObjs.push(L.circleMarker(t.pos,{radius:2,color:DR_COL,fillColor:DR_COL,fillOpacity:0.9}).bindTooltip(t.txt,{permanent:true,direction:'top'}).addTo(lmap)); });   /* ★[v110.110] */
     imps.forEach(function(e){ var minor=(impactMode(e)!=='park'&&e.shock!=null&&Number(e.shock)<2.5); routeObjs.push(L.circleMarker([Number(e.lat),Number(e.lng)],{radius:minor?3:4,color:'#ffffff',weight:1.5,fillColor:minor?'#e9a23b':'#e0705e',fillOpacity:1}).bindTooltip(((impactMode(e)!=='park'&&impKind(e))||'충격')+' '+(e.shock!=null?Number(e.shock).toFixed(1)+'g':'')).addTo(lmap)); });
     ovs.forEach(function(e){ routeObjs.push(L.circleMarker([Number(e.lat),Number(e.lng)],{radius:4,color:'#ffffff',weight:1.5,fillColor:'#e0a260',fillOpacity:1}).bindTooltip('과속 '+Math.round(Number(e.speed)||0)+'km/h').addTo(lmap)); });
