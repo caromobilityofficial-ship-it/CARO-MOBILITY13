@@ -876,7 +876,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.121';
+var CARO_PAGE_VER='110.122';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1138,7 +1138,7 @@ function routeRows(rows){
       if(settleTo===-1&&dec.length) settleTo=dec[0].t+PK_SETTLE;   /* ★[v110.120] */
       dec.forEach(function(q){ if(!ROUTE_RAW&&q.v>=200) return; if(!settleOk(q.t)) return;
         var kk=Math.round(q.t/300), key=bk+':'; if(seen[key+kk]||seen[key+(kk-1)]||seen[key+(kk+1)]) return; seen[key+kk]=1;   /* 다시 보낸 묶음(응답을 못 받아 한 번 더 보낸 것)의 같은 점은 한 번만 */
-        out.push({lat:q.lat,lng:q.lng,ts:q.t,speed:q.v,gsrc:'rt',sid:(bk?bk+':'+Math.round((q.t-off[bk])/100):null),hacc:((typeof d.hacc==='number'&&isFinite(d.hacc))?d.hacc:null)}); }); }   /* ★[v110.112] hacc */
+        out.push({lat:q.lat,lng:q.lng,ts:q.t,speed:q.v,gsrc:'rt',sid:(bk?bk+':'+Math.round((q.t-off[bk])/100):null),hacc:((typeof d.hacc==='number'&&isFinite(d.hacc))?d.hacc:null),gsat:((d.sats!=null&&d.sats!==''&&isFinite(Number(d.sats)))?Number(d.sats):null)}); }); }   /* ★[v110.122] gsat */   /* ★[v110.112] hacc */
     else if(d.lat!=null&&d.lng!=null){   /* ★[v110.110] 묶음 없는 보고(정차 · 옛 펌웨어) : 점 시각도 기기 시계로 맞춘다 — 서버에 닿은 시각(통신이 늦으면 40초씩 밀림)을 쓰면 묶음 점과 순서가 뒤섞인다 */
       var kd=rtIdMs(d._id), tt=ms; if(kd&&off[kd.b]!=null){ var b3=kd.ms+off[kd.b]; if(ms-b3>=0&&ms-b3<=900000) tt=b3; }
       if(settleTo===-1) settleTo=tt+PK_SETTLE; if(!settleOk(tt)) return;   /* ★[v110.120] */
@@ -2999,7 +2999,8 @@ function cleanRoute(rows){
   rows.forEach(function(t){
     if(t.lat==null||t.lng==null) return; st.raw++;
     var p={lat:Number(t.lat),lng:Number(t.lng),t:toMs(t.ts),v:(t.speed!=null?Number(t.speed):null),
-           sats:(t.sats!=null?Number(t.sats):(t.sat!=null?Number(t.sat):null)),hdop:(t.hdop!=null?Number(t.hdop):null),gsrc:t.gsrc||'',sid:t.sid||null,hacc:(t.hacc!=null&&isFinite(Number(t.hacc))?Number(t.hacc):null)};
+           sats:(t.sats!=null?Number(t.sats):(t.sat!=null?Number(t.sat):null)),hdop:(t.hdop!=null?Number(t.hdop):null),gsrc:t.gsrc||'',sid:t.sid||null,hacc:(t.hacc!=null&&isFinite(Number(t.hacc))?Number(t.hacc):null),
+           gsat:(t.gsat!=null&&isFinite(Number(t.gsat))?Number(t.gsat):((t.sats!=null&&t.sats!==''&&isFinite(Number(t.sats)))?Number(t.sats):null))};   /* ★[v110.122] 도로 맞춤용 위성 수 */
     if(!isFinite(p.lat)||!isFinite(p.lng)||!p.t||p.lat<33||p.lat>39.5||p.lng<124||p.lng>132){ st.bad++; return; }
     if((p.sats!=null&&p.sats<5&&p.gsrc!=='dr'&&p.gsrc!=='gnss+dr')||(p.hdop!=null&&p.hdop>3)||p.gsrc==='none'){ st.bad++; return; }
     P.push(p);
@@ -3675,6 +3676,16 @@ var DR_COL='#6f9bd1', DR_MAXACC=100, GPS_MINRUN=60;   /* ★[v110.112] 40 -> 100
    서버가 답하지 않으면 GPS 선 그대로 그리고 1분 뒤 다시 묻는다. 받은 길은 이 브라우저에 기억해 두어 같은 길을 다시 묻지 않는다. */
 var RF={on:true,legs:{},ord:[],queue:[],busy:false,ok:0,rej:0,none:0,fail:0,failT:0,lastErr:'',chunk:10,dirty:false,saveT:0,rdT:0,retryT:0,holes:[],stat:null,dv:{},chk:{},loaded:false};
 var RF_STEP=35, RF_TURN=22, RF_MIN=10, RF_GMIN=12, RF_GMAX=30, RF_BR_MAX=600, RF_KEEP=6000, RF_JOIN=2.5;
+/* ★[v110.122] 위성이 약한 칸 : 고층 건물 사이 · 주차장 앞뒤에서는 위성 위치가 실제 도로에서 15~66m 빗나가는데(12/17 여의도 IFC · 국제금융로 쪽),
+   기기는 오차를 3~9m 라고 말한다 → 도로 지도 서버가 실제 도로를 찾아 줘도 '기록에서 너무 멀다' 며 버려 건물을 가로지르는 GPS 선이 그려졌다.
+   그날 달리는 동안 위성 수는 가운데값 22개 · 하위 10% 17개 — 15개 이하이거나 기기가 말한 오차가 5m 이상인 점이 든 칸은 '위성 약함' 으로 보고,
+   서버에 넓게 묻고(반경 30m) 70m 까지 옮긴 길을 받아들인다(길이 · 되돌아 꺾임 검사는 그대로, 굽이 · 유턴은 기록도 크게 꺾였으면 받음).
+   주차장에 들어가기 직전 20초는 빼낸다 — 주차장으로 들어가는 길(건물 진입로)은 도로 지도에 없어 엉뚱한 바깥 도로에 붙는다 */
+var RF_DEG_SAT=15, RF_DEG_HACC=5, RF_DEG_R=30, RF_DEG_G=70, RF_DEG_PRE=20000;
+function rfDeg(L,i0,i1){ if(!L||!L[i0]||!L[i1]) return false; var te=L[i1].t, z, w=false;
+  if(RF.pkIv&&RF.pkIv.some(function(iv){ return iv[0]>=te-3000&&iv[0]-te<=RF_DEG_PRE; })) return false;
+  for(z=i0;z<=i1;z++){ var q=L[z]; if((q.gsat!=null&&isFinite(q.gsat)&&q.gsat>0&&q.gsat<=RF_DEG_SAT)||(q.hacc!=null&&isFinite(q.hacc)&&q.hacc>=RF_DEG_HACC)){ w=true; break; } }
+  return w; }
 /* ★[v110.115] 터널·지하차도 : 기록이 끊긴 긴 구간(600m ~ 25km)도 두 끝에서 시속 25km 넘게 달리고 있었고, 걸린 시간으로 따진 평균 속도가 시속 15~140km 이면 도로 지도에 길을 묻는다.
    받은 길이 곧은 거리의 1.25배 + 300m 안이고 두 끝이 기록점에서 60m 안일 때만 점선으로 그린다(12/17 신월여의 지하차도 7km — 예전에는 비워 두고 '기록 없음 7.0km' 만 보였다) */
 var RF_TUN_MAX=25000;
@@ -3712,11 +3723,14 @@ function rfKey(a,b){ return rfK(a)+'>'+rfK(b); }
 /* 이 칸에서 '기록과 같은 길' 로 보는 한계(m) : 위성 오차가 작으면 좁게(나란한 옆 도로에 붙지 않게), 크면 넓게 */
 function rfGuard(a,b){ var ha=(a.hacc!=null&&isFinite(a.hacc))?Number(a.hacc):2.5, hb=(b.hacc!=null&&isFinite(b.hacc))?Number(b.hacc):2.5; return Math.max(RF_GMIN,Math.min(RF_GMAX,8+2*Math.max(ha,hb))); }
 function rfLoad(){ if(RF.loaded) return; RF.loaded=true; if(SNAP.noStore) return;
-  try{ var o=JSON.parse(localStorage.getItem('caro_rf1')||'null'); if(o&&o.v===1&&o.L){ for(var k in o.L){ var v=o.L[k]; if(v===0||v===-1||(Array.isArray(v)&&v.length>=2)){ RF.legs[k]=v; RF.ord.push(k); } } } }catch(e){} }
+  try{ var o=JSON.parse(localStorage.getItem('caro_rf2')||'null'), mig=false;
+    if(!(o&&o.v===2&&o.L)){ var o1=JSON.parse(localStorage.getItem('caro_rf1')||'null'); if(o1&&o1.v===1&&o1.L){ o={v:2,L:{}}; for(var k1 in o1.L){ if(Array.isArray(o1.L[k1])&&o1.L[k1].length>=2) o.L[k1]=o1.L[k1]; } mig=true; } }   /* ★[v110.122] 예전 기억(caro_rf1) : 도로에 맞춘 길은 그대로 쓰고, '버림 · 도로 없음' 으로 기억한 칸만 새 기준으로 다시 묻는다 */
+    try{ localStorage.removeItem('caro_rf1'); }catch(x0){}
+    if(o&&o.L){ for(var k in o.L){ var v=o.L[k]; if(v===0||v===-1||(Array.isArray(v)&&v.length>=2)){ RF.legs[k]=v; RF.ord.push(k); } } } if(mig) RF.dirty=true; }catch(e){} }
 function rfSave(){ if(!RF.dirty) return; RF.dirty=false; if(SNAP.noStore) return;
   try{ if(RF.ord.length>RF_KEEP){ RF.ord.splice(0,RF.ord.length-Math.floor(RF_KEEP*0.7)).forEach(function(k){ delete RF.legs[k]; delete RF.dv[k]; delete RF.chk[k]; }); }
-    var L={}; RF.ord.forEach(function(k){ var v=RF.legs[k]; if(v!==2&&v!==undefined) L[k]=v; }); localStorage.setItem('caro_rf1',JSON.stringify({v:1,L:L})); }
-  catch(e){ try{ localStorage.removeItem('caro_rf1'); }catch(x){} } }
+    var L={}; RF.ord.forEach(function(k){ var v=RF.legs[k]; if(v!==2&&v!==undefined) L[k]=v; }); localStorage.setItem('caro_rf2',JSON.stringify({v:2,L:L})); }   /* ★[v110.122] caro_rf1 → caro_rf2 */
+  catch(e){ try{ localStorage.removeItem('caro_rf2'); }catch(x){} } }
 function rfPut(k,v){ if(RF.legs[k]===undefined||RF.legs[k]===2) RF.ord.push(k); RF.legs[k]=v; RF.dirty=true; delete RF.dv[k]; delete RF.chk[k]; }
 /* 선이 꺾인 각도의 합(도)과 한 곳에서 가장 크게 꺾인 각도(도). 3m 안 되는 짧은 변은 건너뛴다 */
 function rfTurn(L){ var sum=0, mx=0, ph=null, a=L[0], i;
@@ -3726,14 +3740,14 @@ function rfTurn(L){ var sum=0, mx=0, ph=null, a=L[0], i;
     ph=h; a=b; }
   return [sum,mx]; }
 /* 도로 지도가 준 길 line 이 기록된 선 ch 와 같은 길인가 — 같으면 둘이 가장 멀리 벌어진 거리(m), 아니면 -1 */
-function rfSame(line,ch,g){
+function rfSame(line,ch,g,deg){
   var n=ch.length, lc=_lineLen(ch), ll=_lineLen(line);
   if(_m(line[0],ch[0])>g||_m(line[line.length-1],ch[n-1])>g) return -1;
-  if(ll>lc*1.25+15||ll<lc*0.75-15) return -1;
+  if(deg?(ll>lc*1.9+25||ll<Math.max(lc*0.6-10,lc*0.35)):(ll>lc*1.25+15||ll<lc*0.75-15)) return -1;   /* ★[v110.122] 위성 약한 칸 : 기록이 굽이를 질러가 짧게 찍힌다(길이 1.9배까지) · 움직임을 짧은 도로 조각으로 뭉개는 답은 버린다 */
   var d1=snapDev(line,ch); if(d1>g) return -1;        /* 길의 어느 곳이든 기록에서 한계 넘게 벗어나면 다른 길 */
   var d2=snapDev(ch,line); if(d2>g) return -1;        /* 기록의 어느 곳이든 길에서 한계 넘게 벗어나면(기록에 있는 굽이를 길이 건너뜀) 다른 길 */
   var tl=rfTurn(line), tc=rfTurn(ch);
-  if(tl[1]>135&&tc[1]<100) return -1;                 /* 기록에는 없는 되돌아 꺾임 = 옆길로 들어갔다 나오는 갈고리 */
+  if(tl[1]>135&&tc[1]<100&&!(deg&&tc[0]>=120)) return -1;   /* 기록에는 없는 되돌아 꺾임 = 옆길로 들어갔다 나오는 갈고리 (★[v110.122] 위성 약한 칸에서 기록도 크게 돌아섰으면 유턴으로 본다) */
   if(tl[0]>200&&tl[0]>tc[0]+150) return -1;           /* 기록보다 훨씬 많이 꺾인 길 */
   return Math.max(d1,d2); }
 /* 닻 점 번호들 : 앞에서부터 차례로 정하므로 점이 뒤에 더 붙어도 앞의 닻은 바뀌지 않는다 (맨 끝 점은 언제나 닻) */
@@ -3757,9 +3771,9 @@ function rfAsk(L,A,need,ended){
     while(guard++<5000){
       var e=Math.min(s+RF.chunk-2,Math.min(ov?w+1:w,m-1));
       var o0=ov?Math.max(u,(s===0?s:s+1)):s, o1=ov?Math.min(w,(e===m-1?e:e-1)):e;
-      if(o1>=o0){ var job={pts:[L[A[s]]],ch:[],g:[],k:[],own:[]}, q, z;
+      if(o1>=o0){ var job={pts:[L[A[s]]],ch:[],g:[],gg:[],dg:[],k:[],own:[]}, q, z;
         for(q=s;q<=e;q++){ var a=L[A[q]], b=L[A[q+1]], ch=[]; for(z=A[q];z<=A[q+1];z++) ch.push([L[z].lat,L[z].lng]);
-          var k=rfKey(a,b), own=(q>=o0&&q<=o1&&RF.legs[k]===undefined); job.pts.push(b); job.ch.push(ch); job.g.push(rfGuard(a,b)); job.k.push(k); job.own.push(own); if(own) RF.legs[k]=2; }
+          var k=rfKey(a,b), own=(q>=o0&&q<=o1&&RF.legs[k]===undefined), dg=rfDeg(L,A[q],A[q+1]), gd=rfGuard(a,b); job.pts.push(b); job.ch.push(ch); job.g.push(dg?Math.max(gd,RF_DEG_R):gd); job.gg.push(dg?RF_DEG_G:gd); job.dg.push(dg); job.k.push(k); job.own.push(own); if(own) RF.legs[k]=2; }   /* ★[v110.122] */
         if(job.own.some(function(x){ return x; })) RF.queue.push(job); }
       if(o1>=w||e>=m-1) break;
       s=ov?Math.max(s+1,e-1):e+1; }
@@ -3775,7 +3789,7 @@ function rfTake(job,j){
       var mt=j.matchings[A.matchings_index], lg=mt&&mt.legs&&mt.legs[A.waypoint_index];
       if(lg&&Array.isArray(lg.steps)){ line=[]; lg.steps.forEach(function(s){ ((s.geometry&&s.geometry.coordinates)||[]).forEach(function(c){ if(!isFinite(c[0])||!isFinite(c[1])) return;
           var q=[Math.round(c[1]*1e6)/1e6,Math.round(c[0]*1e6)/1e6], z=line[line.length-1]; if(!z||z[0]!==q[0]||z[1]!==q[1]) line.push(q); }); }); } }
-    var dv=(line&&line.length>=2)?rfSame(line,job.ch[i],job.g[i]):-1;
+    var dv=(line&&line.length>=2)?rfSame(line,job.ch[i],job.gg?job.gg[i]:job.g[i],!!(job.dg&&job.dg[i])):-1;   /* ★[v110.122] */
     if(dv>=0){ rfPut(k,line); RF.dv[k]=dv; RF.chk[k]=1; } else { rfPut(k,0); RF.rej++; }
   } }
 function rfPump(){
@@ -3825,13 +3839,17 @@ function rfRun(L){
     for(z=A[i];z<=A[i+1];z++){ ch.push([L[z].lat,L[z].lng]); if(L[z].v!=null&&isFinite(L[z].v)){ vs+=Number(L[z].v); vn++; } }
     var road=false;
     if(Array.isArray(c)){
-      if(RF.chk[k]===undefined){ var dv=rfSame(c,ch,rfGuard(a,b)); RF.chk[k]=dv>=0?1:0; RF.dv[k]=dv; }   /* 기억해 둔 길도 지금 기록과 견줘 본 뒤에만 쓴다 */
+      if(RF.chk[k]===undefined){ var dg_=rfDeg(L,A[i],A[i+1]), dv=rfSame(c,ch,dg_?RF_DEG_G:rfGuard(a,b),dg_); RF.chk[k]=dv>=0?1:0; RF.dv[k]=dv; }   /* ★[v110.122] */   /* 기억해 둔 길도 지금 기록과 견줘 본 뒤에만 쓴다 */
       road=(RF.chk[k]===1); }
     else if(c===undefined&&(i<m-1||ended)) need.push(i);
     if(road&&P.length&&P[P.length-1].road&&_m(P[P.length-1].ln[P[P.length-1].ln.length-1],c[0])>RF_JOIN) road=false;   /* 앞 칸의 도로 선과 이어지지 않는 길(다른 차로 · 다른 도로에 붙음) → 이 칸은 GPS 선 그대로 */
-    P.push({ln:road?c:ch,ch:ch,road:road,v:vn?vs/vn:null,len:_lineLen(ch),c:c,k:k});
+    P.push({ln:road?c:ch,ch:ch,road:road,far:road&&RF.dv[k]!=null&&RF.dv[k]>rfGuard(a,b),v:vn?vs/vn:null,len:_lineLen(ch),c:c,k:k});   /* ★[v110.122] far : 위성 약한 칸이라 보통 한계보다 멀리 옮겨 받아들인 길 */
   }
   if(need.length) rfAsk(L,A,need,ended);
+  /* ★[v110.122] 멀리 옮긴 길(far)은, 이어진 도로 줄 안에 보통 한계 안에서 맞은 칸이 하나라도 있을 때만 쓴다 — 서버가 나란한 옆 도로를 통째로 줄 때(기록 전체가 그 길에서 35m) 그 길에 붙지 않게.
+     12/17 여의도 : 멀리 옮긴 칸(22~66m) 뒤로 보통 한계 안(8~17m)에서 맞은 칸이 이어져 그대로 쓴다 */
+  for(i=0;i<m;i++){ if(!P[i].road) continue; j=i; while(j+1<m&&P[j+1].road) j++; var anc=false; for(q=i;q<=j;q++){ if(!P[q].far){ anc=true; break; } }
+    if(!anc){ for(q=i;q<=j;q++){ P[q].road=false; P[q].ln=P[q].ch; } } i=j; }
   /* 도로 칸 사이에 낀 GPS 칸 묶음 : 양쪽 도로 선이 서로 3m 넘게 어긋나 있는데 묶음이 짧으면(40m · 어긋남의 5배 안 됨) 뒤의 도로 칸도 GPS 선으로 돌려 묶음을 늘린다 — 짧은 거리에서 옆으로 확 꺾이는 턱(옆걸음)을 만들지 않는다 */
   for(i=0;i<m;i++){ if(P[i].road) continue; j=i; while(j+1<m&&!P[j+1].road) j++;
     var gN=0;
