@@ -876,7 +876,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.120';
+var CARO_PAGE_VER='110.121';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1118,16 +1118,18 @@ function routeRows(rows){
      · 주차장(위성 없이 1분 넘게 있던 곳)에서 나온 뒤 처음 8초 점은 쓰지 않는다 : 위성 모듈은 안에서 어림해 온(빗나간) 자리에서 출발해
        몇 초에 걸쳐 실제 자리로 옮겨 오는데, 그동안에도 오차를 작게(5~6m) 말한다. 그날 첫 점은 실제 출구에서 약 45m 떨어진 건물 쪽이었다.
      · 주차장에 들어가기 직전 20초 안의 보고 가운데 위성이 6개 이하인 것도 쓰지 않는다(경사로로 내려가며 하늘이 가려진 자리 — 그날 위성 5개 점이 입구에서 약 20m 빗나갔다) */
-  var PK_SETTLE=8000, PK_MINSTAY=60000, PK_PRE=20000, PK_PRESAT=6, pkS=[], settleTo=0, pkLast=null;
-  if(!ROUTE_RAW){ var pc_=null; ord.forEach(function(d){ var m=toMs(d.ts); if(!m) return; if(d.ctx==='park'||d.ctx==='cand'){ if(!pc_) pc_={a:m,b:m}; else pc_.b=m; } else if(pc_){ pkS.push(pc_); pc_=null; } }); if(pc_) pkS.push(pc_); }
+  var PK_SETTLE=8000, PK_MINSTAY=60000, PK_PRE=20000, PK_PRESAT=6, PK_JUMP=50, pkS=[], settleTo=0, pkLast=null, pkPos=null, pkIv=[];   /* ★[v110.121] 나온 첫 점이 안에서 어림한 마지막 자리에서 50m 넘게 떨어져 있으면(이미 실제 자리로 건너뜀) 거르지 않는다 · 거르는 시간은 8초 그대로(6초로 줄이면 12/11 기록에서 나온 직후 점이 12m 빗나간 채 그려짐) */
+  if(!ROUTE_RAW){ var pc_=null, pd_=null; ord.forEach(function(d){ var m=toMs(d.ts); if(!m) return; var kq=rtIdMs(d._id), tq=m; if(kq&&off[kq.b]!=null){ var bq_=kq.ms+off[kq.b]; if(m-bq_>=0&&m-bq_<=900000) tq=bq_; }
+      if(d.ctx==='park'||d.ctx==='cand'){ if(!pc_){ pc_={a:m,b:m}; pd_=[tq,tq]; } else { pc_.b=m; pd_[1]=tq; } } else if(pc_){ pkS.push(pc_); pkIv.push(pd_); pc_=null; pd_=null; } }); if(pc_){ pkS.push(pc_); pkIv.push(pd_); } }
+  RF.pkIv=pkIv;   /* ★[v110.121] 주차장 · 실내에 있던 시간대(기기 시계) — 그 시간을 사이에 둔 두 경로 점은 잇지 않는다 */
   var pkPre=function(m){ for(var i=0;i<pkS.length;i++){ if(pkS[i].a>m) return pkS[i].a-m<=PK_PRE; } return false; };
   var settleOk=function(t){ return !settleTo||t>=settleTo; };
   ord.forEach(function(d){
     if(stale[d._id]&&!ROUTE_RAW) return;   /* ★[v110.53] 늦게 도착한 옛 보고는 경로에 쓰지 않는다 (그 경로 점은 다음 보고에 다시 실려 온다) */
     var ms=toMs(d.ts), est=rtEst(d), afterEst=prevEst&&!est; prevEst=est;
-    if(!ROUTE_RAW&&(d.ctx==='park'||d.ctx==='cand')){ pkLast=pkS.filter(function(p){ return p.a<=ms&&p.b>=ms; })[0]||pkLast; return; }   /* ★[v110.29] 도로가 아닌 곳(주차장 안·실내 확인중)의 점은 지도 경로에 그리지 않는다 */
-    if(!ROUTE_RAW&&pkLast){ if(pkLast.b-pkLast.a>=PK_MINSTAY) settleTo=-1; pkLast=null; }   /* ★[v110.120] 오래 있던 주차장에서 막 나왔다 → 이 보고의 첫 점부터 8초 */
-    if(!ROUTE_RAW&&isFinite(Number(d.sats))&&d.sats!==null&&d.sats!==''&&Number(d.sats)<=PK_PRESAT&&pkPre(ms)) return;   /* ★[v110.120] 들어가기 직전 위성 6개 이하 */
+    if(!ROUTE_RAW&&(d.ctx==='park'||d.ctx==='cand')){ pkLast=pkS.filter(function(p){ return p.a<=ms&&p.b>=ms; })[0]||pkLast; if(d.lat!=null&&d.lng!=null&&isFinite(Number(d.lat))&&isFinite(Number(d.lng))) pkPos={lat:Number(d.lat),lng:Number(d.lng)}; return; }   /* ★[v110.29] 도로가 아닌 곳(주차장 안·실내 확인중)의 점은 지도 경로에 그리지 않는다 */
+    if(!ROUTE_RAW&&pkLast){ if(pkLast.b-pkLast.a>=PK_MINSTAY&&!(pkPos&&d.lat!=null&&d.lng!=null&&_hv(pkPos,{lat:Number(d.lat),lng:Number(d.lng)})>=PK_JUMP)) settleTo=-1; pkLast=null; pkPos=null; }   /* ★[v110.121] 12/17 도화동 : 주차장 A 를 나오자마자 B 앞에서 잡힌 위성 18개 점(안에서 어림한 자리에서 182m)은 쓴다 */   /* ★[v110.120] 오래 있던 주차장에서 막 나왔다 → 이 보고의 첫 점부터 8초 */
+    if(!ROUTE_RAW&&isFinite(Number(d.sats))&&d.sats!==null&&d.sats!==''&&Number(d.sats)<=PK_PRESAT&&(Number(d.gfix)>=2&&Number(d.gfix)<=4)&&pkPre(ms)) return;   /* ★[v110.121] 위성으로 잰 점만 (모듈이 잠깐 이어 간 추측항법 점은 그대로) */   /* ★[v110.120] 들어가기 직전 위성 6개 이하 */
     if(!ROUTE_RAW&&(rtEst(d)||rtBogus(d))) return;                             /* ★[v110.34] 터널 안 추정 위치는 그리지 않는다 — 그 구간은 도로 지도를 따라 점선으로 잇는다 */
     if(typeof d.rt==='string'&&d.rt){
       var k=rtIdMs(d._id), base=ms, bk='';
@@ -2370,7 +2372,8 @@ function tdbMatch(a,b){ if(!a||!b||!(b.t>a.t)||!TUNDB.length) return null; var d
       var along=pb.s-pa.s, v=along/dt; if(along<400||v<1.4||v>44.5) return;
       if(!best||pa.d+pb.d<best.sc) best={sc:pa.d+pb.d,D:D,pa:pa,pb:pb,along:along,v:v}; }); });
   if(!best||!tdbEv(a,b)) return null;
-  var ln=tdbCut(best.D,best.pa.s,best.pb.s); if(best.pa.d>3) ln.unshift([a.lat,a.lng]); if(best.pb.d>3) ln.push([b.lat,b.lng]);
+  var ja=best.pa.d>3?Math.min(80,Math.max(25,4*best.pa.d)):0, jb=best.pb.d>3?Math.min(80,Math.max(25,4*best.pb.d)):0, s0=best.pa.s+ja, s1=best.pb.s-jb; if(s1<=s0+50){ s0=best.pa.s; s1=best.pb.s; }   /* ★[v110.121] */
+  var ln=tdbCut(best.D,s0,s1); if(best.pa.d>3) ln.unshift([a.lat,a.lng]); if(best.pb.d>3) ln.push([b.lat,b.lng]);
   return {name:best.D.name,to:best.D.to,line:ln.map(function(q){ return [Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]; }),len:Math.round(best.along),v:best.v*3.6,mid:tdbAt(best.D,(best.pa.s+best.pb.s)/2)}; }
 function tdbCol(L){ return (MAPOPT.spd&&L&&isFinite(L.v))?SPD_COL[spdBkt(L.v)]:null; }   /* 굴 안 평균 속도 색 (속도 색을 끄면 기본 선 색) */
 function tunLab(t){ var km=(t.m>=1000?(t.m/1000).toFixed(1)+'km':t.m+'m'); if(t.kt) return t.kt+' '+km+' · 위성 없음 — 지하도로 모양으로 이음(점선)'; return t.br?('터널·지하차도 '+km+' · 도로 지도로 이은 길(점선)'):('기록 없음 '+km+' · 터널·지하·통신 끊김'); }
@@ -3806,7 +3809,8 @@ function rfPump(){
 }
 /* 기록이 끊긴 두 점 사이를 이을 선. 곧게 잇지 않는다 — 600m 안이면 도로를 따라가는 길을 묻고, 그 길이 거의 곧은 길(곧은 거리의 1.3배 + 40m 안 · 시속 160km 안)일 때만 쓴다. 없으면 null(비워 둔다) */
 function rfHoleLine(a,b){
-  if(RF.drIv&&RF.drIv.some(function(iv){ return iv[0]>=a.t-2000&&iv[1]<=b.t+2000; })) return null;   /* ★[v110.116] 사이에 주차장(추측항법) 구간이 있다 — 주차장 앞뒤는 gpsEst 에서 따로 잇는다 */
+  if(RF.drIv&&RF.drIv.some(function(iv){ return iv[0]>=a.t-2000&&iv[1]<=b.t+2000; })) return null;
+  if(pkBetween(a.t,b.t)) return null;   /* ★[v110.121] 주차장을 사이에 둔 두 점은 잇지 않는다(들어간 곳 · 나온 곳만) */   /* ★[v110.116] 사이에 주차장(추측항법) 구간이 있다 — 주차장 앞뒤는 gpsEst 에서 따로 잇는다 */
   var d=_hv(a,b), k='B'+rfKey(a,b), c=RF.legs[k];
   if(d>RF_BR_MAX){ var kt=tdbMatch(a,b); if(kt){ RF.holes.push({pos:kt.mid,m:kt.len,kt:kt.name}); var tl=kt.line.slice(); tl.kt=kt.name; tl.v=kt.v; return tl; } }   /* ★[v110.118] 알려진 지하도로 : 그 모양을 따라 잇는다(서버에 묻지 않는다) */
   if(Array.isArray(c)){ if(d>RF_BR_MAX){ if(!rfTraceOk(c,a,b)){ RF.holes.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(d)}); return null; } RF.holes.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(d),br:true}); } return c; }   /* ★[v110.118] 기억해 둔 긴 길도 추측항법 자취와 견준다 */   /* ★[v110.115] 긴 터널 구간을 이었으면 '도로 지도로 이은 길' 표시 */
@@ -3884,7 +3888,8 @@ var CASE_COL='#1e2229';
 function rCase(pt){ return !!pt&&!ROUTE_RAW&&!pt.raw&&!pt.gap&&!pt.dr; }
 function rWt(pt){ return pt.raw?2:(pt.gap?3:((pt.est||pt.pend)?4:5)); }
 function rOp(pt){ return pt.pend?0.5:(pt.raw?0.9:((pt.gap||pt.dr)?0.8:(pt.est?0.95:1))); }
-function gpsHole(a,b){ return snapIsGap(a,b)||((b.t-a.t)>HOLE_S&&_hv(a,b)>HOLE_M); }
+function pkBetween(t1,t2){ return !!(RF.pkIv&&RF.pkIv.some(function(iv){ return iv[0]>=t1-3000&&iv[1]<=t2+3000&&iv[1]>iv[0]-1; })); }   /* ★[v110.121] 두 점 사이에 주차장 · 실내에 있던 시간이 들어 있다 */
+function gpsHole(a,b){ return snapIsGap(a,b)||((b.t-a.t)>HOLE_S&&_hv(a,b)>HOLE_M)||((b.t-a.t)>HOLE_S&&pkBetween(a.t,b.t)); }   /* ★[v110.121] 12/17 인천시청 · 주안 : 주차장에 들어간 점과 나온 점(145m · 113m)을 곧게 이어 건물을 가로질렀다 */
 function gpsLines(s){
   var out=[], cur=[], rp=null, push=function(){ if(cur.length>=2) (RF.on?rfRun(cur):gpsRuns(cur)).forEach(function(x){ out.push(x); }); cur=[]; };   /* ★[v110.112] */
   s.forEach(function(p){
@@ -3937,10 +3942,10 @@ function gpsEst(rows,segs){
     var gp=null, gq=null, dp_, dq_, bp=null, bq=null;   /* ★[v110.112] 앞뒤 위성 점과 이어지지 못한 빈 곳(30분 안 · 120m 넘음) → '기록 없음' 표시 자리 · ★[v110.116] 도로로 이을 수 있으면 bp · bq */
     if(pre&&t0-pre.t<=90000&&_hv(pre,{lat:lines[0][0][0],lng:lines[0][0][1]})<=120) lines[0].unshift([pre.lat,pre.lng]);
     else { if(pre&&t0-pre.t<=1800000){ dp_=_hv(pre,{lat:lines[0][0][0],lng:lines[0][0][1]}); if(dp_>120){ gp={pos:[(pre.lat+lines[0][0][0])/2,(pre.lng+lines[0][0][1])/2],m:Math.round(dp_)};
-        if(RF.on&&MAPOPT.drIn&&dp_<=RF_DR_MAX){ bp=rfDrLine({lat:pre.lat,lng:pre.lng,t:pre.t,hacc:pre.hacc},{lat:lines[0][0][0],lng:lines[0][0][1],t:t0,hacc:s[0].h},1); if(bp) gp=null; } } } pre=null; }
+        if(RF.on&&dp_<=RF_DR_MAX){ bp=rfDrLine({lat:pre.lat,lng:pre.lng,t:pre.t,hacc:pre.hacc},{lat:lines[0][0][0],lng:lines[0][0][1],t:t0,hacc:s[0].h},1); if(bp) gp=null; } } } pre=null; }
     if(post&&post.t-t1<=90000&&_hv(post,{lat:fl[fl.length-1][0],lng:fl[fl.length-1][1]})<=120) fl.push([post.lat,post.lng]);
     else { if(post&&post.t-t1<=1800000){ dq_=_hv(post,{lat:fl[fl.length-1][0],lng:fl[fl.length-1][1]}); if(dq_>120){ gq={pos:[(post.lat+fl[fl.length-1][0])/2,(post.lng+fl[fl.length-1][1])/2],m:Math.round(dq_)};
-        if(RF.on&&MAPOPT.drIn&&dq_<=RF_DR_MAX){ bq=rfDrLine({lat:fl[fl.length-1][0],lng:fl[fl.length-1][1],t:t1,hacc:s[s.length-1].h},{lat:post.lat,lng:post.lng,t:post.t,hacc:post.hacc},0); if(bq) gq=null; } } } post=null; }
+        if(RF.on&&dq_<=RF_DR_MAX){ bq=rfDrLine({lat:fl[fl.length-1][0],lng:fl[fl.length-1][1],t:t1,hacc:s[s.length-1].h},{lat:post.lat,lng:post.lng,t:post.t,hacc:post.hacc},0); if(bq) gq=null; } } } post=null; }
     var big=lines[0], m=0; lines.forEach(function(x){ if(x.length>big.length) big=x; m+=_lineLen(x); });
     out.push({lines:lines,pre:pre,post:post,t0:t0,t1:t1,maxAcc:mx,m:Math.round(m),mid:big[big.length>>1],gp:gp,gq:gq,bp:bp,bq:bq,ent:ent});
   });
@@ -4096,8 +4101,9 @@ function drawRoute(){
   var drl=[], drBr=function(ga,gb){ return drs.some(function(q){ return (q.pre===ga&&q.post===gb)||(q.t0>=ga.t-2000&&q.t1<=gb.t+2000); }); };   /* ★[v110.116] 사이에 주차장(추측항법) 구간이 있으면 두 위성 점을 곧장 잇지 않는다 — 주차장 앞뒤는 위에서 따로 잇는다 */
   if(!ROUTE_RAW&&!SNAP.on){
     drs.forEach(function(q){ if(MAPOPT.drIn) q.lines.forEach(function(ln){ parts.push({line:ln,est:true,dr:true,col:DR_COL,_si:-1}); });   /* ★[v110.119] 주차장 안 길은 지도에 그리지 않는다 — 층을 오르내린 길이 지도 한 장에 겹쳐 엉키고, 위성 없이 계산한 오차로 건물 밖 · 길 건너까지 번졌다(12/17 주안 주차빌딩). 안쪽 길은 원기둥에 층별로 나온다 */
-      if(MAPOPT.drIn) [q.bp,q.bq].forEach(function(bl){ if(bl&&bl.length>=2) parts.push({line:bl,est:true,gap:true,col:GAP_COL,_si:-1}); });   /* ★[v110.116] 주차장 앞뒤를 도로로 이은 길 (★[v110.120] 주차장 안 길을 그릴 때만) */
-      if(MAPOPT.drIn){ drl.push({pos:q.mid,txt:'추측항법 · 위성 없음'+(q.maxAcc>0?' · 오차 최대 '+Math.round(q.maxAcc)+'m':'')}); if(q.gp) RF.holes.push(q.gp); if(q.gq) RF.holes.push(q.gq); }   /* ★[v110.112] */
+      [q.bp,q.bq].forEach(function(bl){ if(bl&&bl.length>=2) parts.push({line:bl,est:true,gap:true,col:GAP_COL,_si:-1}); });   /* ★[v110.116] 주차장 앞뒤를 도로로 이은 길 (★[v110.121] 주차장 안 길을 안 그려도 — 나온 곳에서 다음 위성 점까지 120m 넘게 빈 경우만) */
+      if(q.gp) RF.holes.push(q.gp); if(q.gq) RF.holes.push(q.gq);
+      if(MAPOPT.drIn) drl.push({pos:q.mid,txt:'추측항법 · 위성 없음'+(q.maxAcc>0?' · 오차 최대 '+Math.round(q.maxAcc)+'m':'')});   /* ★[v110.112] */
       else if(q.ent) drl.push({pos:q.ent,txt:'주차장 안 '+hms(q.t0)+'~'+hms(q.t1)+' · 안쪽 길은 원기둥',pk:1}); });   /* ★[v110.120] 들어간 자리를 모르면 이름표를 달지 않는다 — 12/17 주안 : 밤새 세워 둔 주차장 이름표가 나오는 길의 빗나간 위성 점(역 광장)에 붙었다 */
   }
   var segs=parts.map(function(p){ return p.line; });
@@ -4107,11 +4113,11 @@ function drawRoute(){
     if(good.length){ var la=good.map(function(p){return p.lat;}).sort(), ln=good.map(function(p){return p.lng;}).sort(); stay=[la[la.length>>1],ln[ln.length>>1]]; } }
   /* ★[v110.17] 기록이 빠진 구간 : 두 구간 사이가 2시간 안쪽이면 점선으로 잇는다 (실제로 지나간 길은 모른다는 표시) */
   var gapsL=[]; if(!ROUTE_RAW&&!SNAP.on) for(var gi=0;gi+1<res.segs.length;gi++){ var ga=res.segs[gi][res.segs[gi].length-1], gb=res.segs[gi+1][0];
-    if(ga&&gb&&gb.t-ga.t<7200000&&_hv(ga,gb)>30&&!drBr(ga,gb)){
+    if(ga&&gb&&gb.t-ga.t<7200000&&_hv(ga,gb)>30&&!drBr(ga,gb)&&!pkBetween(ga.t,gb.t)){
       if(!RF.on||_hv(ga,gb)<=60) gapsL.push([[ga.lat,ga.lng],[gb.lat,gb.lng]]);
-      else { var gl_=rfHoleLine(ga,gb); if(gl_){ if(gl_.kt) parts.push({line:gl_,est:true,tun:true,col:tdbCol(gl_),_si:-1}); else gapsL.push(gl_); } } } }   /* ★[v110.112] */
+      else { var gl_=rfHoleLine(ga,gb); if(gl_){ if(gl_.kt) parts.push({line:gl_,est:true,tun:true,col:tdbCol(gl_),_si:null}); else gapsL.push(gl_); } } } }   /* ★[v110.112] */
   /* ★[v110.37] 선을 비워 둔 곳(위성 점이 300m 넘게 없는 구간 = 터널·지하차도) 가운데에 작은 표시 */
-  var tuns=[]; if(!ROUTE_RAW){ var tun=function(a,b){ if(a&&b&&b.t-a.t>0&&b.t-a.t<1800000&&snapIsGap(a,b)){ var kt_=(RF.on&&!SNAP.on&&_hv(a,b)>RF_BR_MAX)?tdbMatch(a,b):null; if(kt_){ tuns.push({pos:kt_.mid,m:kt_.len,kt:kt_.name}); return; } var bk_=(RF.on&&!SNAP.on)?RF.legs['B'+rfKey(a,b)]:null; tuns.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(_hv(a,b)),br:Array.isArray(bk_)&&_hv(a,b)>RF_BR_MAX&&rfTraceOk(bk_,a,b)}); } };   /* ★[v110.115] br = 도로 지도로 이은 긴 터널 구간 */
+  var tuns=[]; if(!ROUTE_RAW){ var tun=function(a,b){ if(a&&b&&b.t-a.t>0&&b.t-a.t<1800000&&snapIsGap(a,b)&&!pkBetween(a.t,b.t)){ var kt_=(RF.on&&!SNAP.on&&_hv(a,b)>RF_BR_MAX)?tdbMatch(a,b):null; if(kt_){ tuns.push({pos:kt_.mid,m:kt_.len,kt:kt_.name}); return; } var bk_=(RF.on&&!SNAP.on)?RF.legs['B'+rfKey(a,b)]:null; tuns.push({pos:[(a.lat+b.lat)/2,(a.lng+b.lng)/2],m:Math.round(_hv(a,b)),br:Array.isArray(bk_)&&_hv(a,b)>RF_BR_MAX&&rfTraceOk(bk_,a,b)}); } };   /* ★[v110.115] br = 도로 지도로 이은 긴 터널 구간 */
     res.segs.forEach(function(sg,si){ for(var q=1;q<sg.length;q++) tun(sg[q-1],sg[q]); if(si+1<res.segs.length) tun(sg[sg.length-1],res.segs[si+1][0]); });
     if(!SNAP.on) RF.holes.forEach(function(h){ if(!tuns.some(function(t){ return _m(t.pos,h.pos)<40; })) tuns.push(h); }); }   /* ★[v110.112] 도로 맞춤이 비워 둔 끊긴 곳 · 추측항법 선 앞뒤의 빈 곳 */
   var imps=MAPOPT.ev?EVTS.filter(function(e){return e.event==='impact'&&e.lat!=null&&e.kind!=='drive';}):[];
