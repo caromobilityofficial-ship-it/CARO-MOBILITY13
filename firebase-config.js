@@ -74,6 +74,34 @@ const firebaseConfig = {
    ─ 고객 앱(index.html)은 그대로 영구 로그인 */
 const __isAdminPage = /\/admin[^\/]*\.html$/i.test(location.pathname);
 
+/* ★[v110.127] CARO 관리 프로그램(콘솔) 안에 품긴 기존 화면(실시간 관제 · 운영관리)은 Firebase 를 새로 켜지 않고
+   콘솔(바깥 창)의 것을 그대로 쓴다. 로그인 세션과 60분마다의 세션 연장을 콘솔이 한 번만 관리하고, 서버 연결도 하나로 줄인다.
+   ─ 같은 사이트(app.caromobility.kr)의 콘솔 화면이 품었을 때만 (다른 사이트가 품으면 해당 없음)
+   ─ 품긴 화면의 signOut 은 아무 일도 하지 않는다(로그아웃은 콘솔만). 일반 크롬 · 고객 앱은 그대로 */
+const __CONSOLE_P = (function () {
+  try {
+    if (window.top !== window.self && window.parent && window.parent.CARO_CONSOLE === true &&
+        window.parent.location.origin === location.origin && window.parent.FB_READY && window.parent.FB_AUTH) return window.parent;
+  } catch (e) {}
+  return null;
+})();
+if (__CONSOLE_P) {
+  window.FB_AUTH = __CONSOLE_P.FB_AUTH;
+  window.FB_DB = __CONSOLE_P.FB_DB;
+  window.FB_STORAGE = __CONSOLE_P.FB_STORAGE;
+  window.FB_CALL = __CONSOLE_P.FB_CALL;
+  window.FB_FN = Object.assign({}, __CONSOLE_P.FB_FN, { signOut: function () { return Promise.resolve(); } });
+  window.CARO_IN_CONSOLE = true;
+  if (!window.caroOnAuth) {
+    window.caroAuthState = { resolved: true, user: window.FB_AUTH.currentUser || null };
+    window.caroOnAuth = function (cb) { if (typeof cb === 'function') __CONSOLE_P.FB_FN.onAuthStateChanged(__CONSOLE_P.FB_AUTH, function (u) { try { cb(u || null); } catch (e) { console.warn('[caroOnAuth]', e); } }); };
+  }
+  window.FB_READY = true;
+  console.log('🔥 CARO 관리 프로그램 안 — 콘솔의 Firebase 를 함께 씀');
+} else {
+  __caroInitFirebase();
+}
+function __caroInitFirebase() {
 const app = initializeApp(firebaseConfig);
 
 /* ★[v109] App Check 사이트 키 (reCAPTCHA v3 '사이트 키' — 공개값). 비어 있으면 App Check 를 켜지 않는다.
@@ -153,6 +181,8 @@ window.FB_FN = {
   sendEmailVerification: __AUTHNS.sendEmailVerification,
   /* ★[23차] 비밀번호 변경(재인증 후) */
   updatePassword: __AUTHNS.updatePassword, reauthenticateWithCredential: __AUTHNS.reauthenticateWithCredential, EmailAuthProvider: __AUTHNS.EmailAuthProvider,
+  /* ★[v110.127] CARO 관리 프로그램(콘솔) — PC 확인 뒤 받은 콘솔 세션 토큰으로 로그인 · 토큰 바뀜 알림 */
+  signInWithCustomToken: __AUTHNS.signInWithCustomToken, onIdTokenChanged: __AUTHNS.onIdTokenChanged,
   /* === Firestore === */
   doc: doc,
   setDoc: setDoc,
@@ -199,3 +229,4 @@ onAuthStateChanged(auth, function (u) {
 });
 console.log('🔥 Firebase 초기화 완료 (caro-mobility-prod)' +
   (__isAdminPage ? ' — 관리자 세션(caroAdmin) 분리 적용' : ''));
+}

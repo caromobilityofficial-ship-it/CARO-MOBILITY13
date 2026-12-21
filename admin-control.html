@@ -650,6 +650,14 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
 </style>
 </head>
 <body>
+<script>
+  /* ★[v110.127] CARO 관리 프로그램(콘솔) 안: 로그인 창 · 운영관리 탭 · 로그아웃 단추는 콘솔이 대신한다(로그인은 콘솔이 이미 마침) */
+  (function(){ try{ if(window.parent!==window && window.parent.CARO_CONSOLE===true && window.parent.location.origin===location.origin) document.documentElement.classList.add('console'); }catch(e){} })();
+</script>
+<style>
+  html.console #gate, html.console .topbar .navtabs, html.console .topbar .logo, html.console #clock, html.console #adm,
+  html.console #mfabtn, html.console #lgout, html.console #opsview{display:none!important;}
+</style>
 
 <div id="gate">
   <div class="gbox">

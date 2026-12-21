@@ -443,7 +443,23 @@
     /* ★[v108.1] 관제센터 안에 품겼을 땐 상단바의 로고·시계·관리자·로그아웃이 바깥 헤더와 겹쳐 두 번 보이므로 숨긴다(알림·테마 버튼만 남김) */
     document.documentElement.classList.add('inframe'); }
 </script>
+<script>
+  /* ★[v110.127] CARO 관리 프로그램(콘솔) 안: 상단바·탭줄은 콘솔 메뉴가 대신한다. 보여 줄 탭은 주소(?tab=) 또는 콘솔이 보내는 신호로 바꾼다 */
+  (function(){
+    var P=null; try{ if(window.parent!==window && window.parent.CARO_CONSOLE===true && window.parent.location.origin===location.origin) P=window.parent; }catch(e){}
+    if(!P) return;
+    document.documentElement.classList.add('console');
+    var want=(new URLSearchParams(location.search).get('tab')||'').replace(/[^a-z]/g,'');
+    function go(t){ if(!t) return false; var b=document.querySelector('.tabs .tab[data-tab="'+t+'"]'); if(b && b.style.display!=='none'){ if(!b.classList.contains('active')) b.click(); return true; } return false; }
+    window.caroConsoleTab=function(t){ want=String(t||'').replace(/[^a-z]/g,''); return go(want); };
+    document.addEventListener('caro-perms', function(){ go(want); });
+    window.addEventListener('message', function(e){ if(e.origin===location.origin && e.data && e.data.caro==='console-tab' && typeof e.data.tab==='string'){ window.caroConsoleTab(e.data.tab); } });
+    var n=0, iv=setInterval(function(){ if((window.caroPerms&&window.caroPerms.ready&&go(want)) || ++n>80) clearInterval(iv); }, 250);   /* 늦게 붙는 탭(문의함 등) 대비 */
+  })();
+</script>
 <style>
+  html.console .topbar, html.console .tabs{display:none!important;}
+  html.console body{padding-top:0!important;}
   html.inframe .topbar .brand, html.inframe .topbar .conn, html.inframe .topbar .clock,
   html.inframe .topbar .admin, html.inframe .topbar .logout-btn{display:none!important;}
   html.inframe .topbar{padding-top:6px;padding-bottom:6px;justify-content:flex-end;}
@@ -1494,7 +1510,7 @@
   window.delNotice=window.delNotice||function(){};
   // ── ★[v108] 권한별 화면 노출 ──
   //   최고관리자·전체권한 = 모든 탭.  단일 권한 = 해당 탭만.  (admin_accounts.perms: control/resv/cars/pricing/notices, 옛 ops = 네 권한 전부)
-  var TAB_PERM={ dash:null, price:['pricing','cars'], resv:['resv'], notice:['notices'], chat:['resv'], debt:['resv'], members:['resv'], biz:['resv'], inbox:['resv'], black:['cars','pricing'], monthly:['cars','pricing'], set:['__super'] };
+  var TAB_PERM={ dash:null, price:['pricing','cars'], resv:['resv'], notice:['notices'], chat:['resv'], debt:['resv','finance'], members:['resv'], biz:['resv'], inbox:['resv'], black:['cars','pricing'], monthly:['cars','pricing'], set:['__super'] };
   window.caroPerms = window.caroPerms || { super:false, ready:false };
   window.caroCan=function(p){ var P=window.caroPerms||{}; if(P.super) return true; if(p==='__super') return false; if(P[p]===true) return true; return p!=='control' && P.ops===true; };
   window.caroCanAny=function(a){ return !a || a.some(function(p){ return window.caroCan(p); }); };
