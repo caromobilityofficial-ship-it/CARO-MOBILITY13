@@ -876,7 +876,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.124';
+var CARO_PAGE_VER='110.125';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1428,8 +1428,8 @@ function setFollow(on){
 }
 function bindMapDrag(){
   try{
-    if(mapKind==='kakao'&&kmap){ kakao.maps.event.addListener(kmap,'dragstart',function(){ if(followMode) setFollow(false); }); try{ kakao.maps.event.addListener(kmap,'zoom_changed',laneZoom); }catch(e2){} }   /* ★[v110.113] */
-    else if(mapKind==='leaflet'&&lmap){ lmap.on('dragstart',function(){ if(followMode) setFollow(false); }); try{ lmap.on('zoomend',laneZoom); }catch(e2){} }
+    if(mapKind==='kakao'&&kmap){ kakao.maps.event.addListener(kmap,'dragstart',function(){ if(followMode) setFollow(false); }); try{ kakao.maps.event.addListener(kmap,'zoom_changed',laneZoom); }catch(e2){} ['idle','dragend','center_changed'].forEach(function(ev){ try{ kakao.maps.event.addListener(kmap,ev,arwMove); }catch(e3){} }); }   /* ★[v110.113] · ★[v110.125] 지도를 옮기면 화살을 다시(0.18초 뒤 한 번) */
+    else if(mapKind==='leaflet'&&lmap){ lmap.on('dragstart',function(){ if(followMode) setFollow(false); }); try{ lmap.on('zoomend',laneZoom); }catch(e2){} try{ lmap.on('moveend',arwMove); }catch(e3){} }
   }catch(e){}
 }
 
@@ -3175,7 +3175,69 @@ var SNAP_OFF=3;
    도로에 맞춘 선(과 그 사이 회색 점선)을 진행 방향의 오른쪽(우측 통행)으로 화면에서 LANE_PX 픽셀만큼 옮겨 그린다 → 반대로 지나간 길은 도로 반대편에 나란히 한 줄 더.
    · 옮기는 양 = LANE_PX × 지금 배율의 '픽셀당 미터' → 확대 · 축소해도 두 줄 사이가 늘 약 7픽셀 (선 굵기 5) · 배율이 바뀌면 다시 그린다(laneZoom)
    · 추측항법 파란 점선(기록된 위치 그대로) · '기록 그대로' 보기(ROUTE_RAW)는 옮기지 않는다 · 지도 배율을 알 수 없으면 옮기지 않는다 */
-var LANE_PX=3.5, laneT=null;
+var LANE_PX=7, laneT=null;   /* ★[v110.125] 3.5 → 7 : 두 선 가운데 사이 14픽셀(테두리끼리 5픽셀 떨어진다). 12/21 : 두 줄이 맞붙어 어느 쪽이 가는 길인지 알 수 없었다 */
+/* ★[v110.125] 진행 방향 화살 : 달린 실선 안에 ››› 를 어두운 가는 선으로 그린다. 반대로 지나간 줄에서는 ‹‹‹ 로 보인다(선이 그려진 차례 = 달린 차례).
+   · 화면에서 약 120픽셀마다 한 묶음(꺾쇠 3개 · 길이 약 14픽셀 · 선 굵기 안) · 25도 넘게 꺾이거나 선이 접힌 자리는 건너뛴다
+   · 지도에 보이는 범위만 그린다. 많으면(ARW.max 묶음 초과) 간격을 두 배씩 넓힌다. 지도를 옮기거나 배율을 바꾸면 다시 그린다(arwMove)
+   · 회색 점선(기록 끊김) · 파란 점선(추측항법) · 굴 점선 · 옅은 선(맞추기 전) · '기록 그대로' 보기 · 두 줄로 나누지 못한 때(배율을 모름)는 그리지 않는다
+   한 묶음은 선 하나로 그린다 : 꺾쇠 사이를 선 가장자리(어두운 테두리 위)로 이어, 지도 객체 수를 1/3 로 줄인다 */
+var ARW={on:true,src:[],objs:[],t:null,gapPx:120,max:220,n:0};
+function arwOk(pt){ return rCase(pt)&&!pt.est&&!pt.pend&&!pt.tun&&!!pt.line&&pt.line.length>=2; }
+function arwClear(){ var o=ARW.objs; ARW.objs=[]; ARW.n=0; o.forEach(function(x){ try{ if(mapKind==='kakao') x.setMap(null); else lmap.removeLayer(x); }catch(e){} }); }
+function arwBounds(){
+  try{
+    if(mapKind==='kakao'&&kmap&&typeof kmap.getBounds==='function'){ var b=kmap.getBounds(), sw=b.getSouthWest(), ne=b.getNorthEast(); return {s:sw.getLat(),w:sw.getLng(),n:ne.getLat(),e:ne.getLng()}; }
+    if(mapKind==='leaflet'&&lmap&&typeof lmap.getBounds==='function'){ var c=lmap.getBounds(); return {s:c.getSouth(),w:c.getWest(),n:c.getNorth(),e:c.getEast()}; }
+  }catch(e){}
+  return null; }
+/* 그릴 화살 묶음을 셈한다(지도 객체는 만들지 않는다). src = 그린 차례대로 [{line:[[위도,경도]…],w:선 굵기} 또는 null] · mpp = 픽셀당 미터 · bd = 보이는 범위(없으면 전부) · gapPx = 묶음 사이 픽셀
+   돌려주는 값 : [{pts:[점 9개],w}] — 점 차례 = 뒤왼 · 끝 · 뒤오른 | 뒤오른 · 끝 · 뒤왼 | 뒤왼 · 끝 · 뒤오른 (끝 = 진행 방향 쪽) */
+function arwBuild(src,mpp,bd,gapPx){
+  var out=[], KY=111320, i, j;
+  if(!(mpp>0)||!src||!src.length||!(gapPx>0)) return out;
+  var pad=bd?{s:bd.s-(bd.n-bd.s)*0.08,n:bd.n+(bd.n-bd.s)*0.08,w:bd.w-(bd.e-bd.w)*0.08,e:bd.e+(bd.e-bd.w)*0.08}:null;
+  var runs=[], cur=null;
+  for(i=0;i<src.length;i++){ var p=src[i]; if(!p||!p.line||p.line.length<2){ cur=null; continue; }
+    var a0=p.line[0], z0=cur?cur.pts[cur.pts.length-1]:null, g0=z0?_m(z0,a0):1e9;
+    if(cur&&g0<=2.5+4*mpp&&cur.w===(p.w||5)){ for(j=(g0<0.05?1:0);j<p.line.length;j++) cur.pts.push(p.line[j]); }   /* 끝과 시작이 붙은 선은 한 줄로 (속도 색이 바뀌는 곳마다 화살이 몰리지 않게) */
+    else { cur={pts:p.line.slice(),w:p.w||5}; runs.push(cur); } }
+  runs.forEach(function(R){
+    var P=R.pts, n=P.length, kx=KY*Math.cos(P[0][0]*0.0174532925), S=[0], q;
+    for(q=1;q<n;q++) S.push(S[q-1]+_m(P[q-1],P[q]));
+    var tot=S[n-1], gap=gapPx*mpp, h=(R.w/2+0.6)*mpp, d=3*mpp, sp=5.5*mpp, len=2*sp+d;
+    if(!(tot>=len+6*mpp)||!isFinite(tot)) return;
+    var at=function(s){ var lo=0, hi=n-1; while(hi-lo>1){ var md=(lo+hi)>>1; if(S[md]<=s) lo=md; else hi=md; }
+      var A=P[lo], B=P[hi], L=S[hi]-S[lo], f=L>0?Math.max(0,Math.min(1,(s-S[lo])/L)):0, dx=(B[1]-A[1])*kx, dy=(B[0]-A[0])*KY, l=Math.sqrt(dx*dx+dy*dy);
+      return {la:A[0]+(B[0]-A[0])*f,lo:A[1]+(B[1]-A[1])*f,ux:l>0?dx/l:0,uy:l>0?dy/l:0}; };
+    var s=Math.min(gap/2,(tot-len)/2), guard=0;
+    while(s+len<=tot+1e-6&&guard++<40000){
+      var c=[at(s+d/2),at(s+sp+d/2),at(s+2*sp+d/2)], e0=at(s), e1=at(s+len);
+      var bent=!(c[0].ux||c[0].uy)||c[0].ux*c[1].ux+c[0].uy*c[1].uy<0.906||c[1].ux*c[2].ux+c[1].uy*c[2].uy<0.906||c[0].ux*c[2].ux+c[0].uy*c[2].uy<0.906
+        ||e0.ux*c[0].ux+e0.uy*c[0].uy<0.906||e1.ux*c[2].ux+e1.uy*c[2].uy<0.906||_m([e0.la,e0.lo],[e1.la,e1.lo])<0.97*len;
+      if(bent){ s+=12*mpp; continue; }   /* 꺾이는 자리 · 위성 흔들림으로 선이 잠깐 접힌 자리 : 묶음의 처음부터 끝까지 곧은 데서만 그린다(조금 지나서 다시) */
+      var mid=c[1];
+      if(!pad||(mid.la>=pad.s&&mid.la<=pad.n&&mid.lo>=pad.w&&mid.lo<=pad.e)){
+        var pts=[], k;
+        for(k=0;k<3;k++){ var b=at(s+k*sp), tp=at(s+k*sp+d), u=c[k];
+          var wl=[b.la+u.ux*h/KY, b.lo-u.uy*h/kx], wr=[b.la-u.ux*h/KY, b.lo+u.uy*h/kx], tip=[tp.la,tp.lo];   /* 진행 방향 (동 ux, 북 uy) 의 왼쪽 = (−uy, ux) */
+          if(k===1){ pts.push(wr,tip,wl); } else { pts.push(wl,tip,wr); } }
+        out.push({pts:pts,w:R.w}); }
+      s+=gap; }
+  });
+  return out; }
+function arwDraw(){
+  arwClear();
+  if(!ARW.on||ROUTE_RAW||!ARW.src.length||!mapKind||mapKind==='none') return;
+  var mpp=laneMpp(); if(!(mpp>0)) return;
+  var bd=arwBounds(), gap=ARW.gapPx, G=[], k;
+  for(k=0;k<5;k++){ G=arwBuild(ARW.src,mpp,bd,gap); if(G.length<=ARW.max) break; gap*=2; }
+  if(G.length>ARW.max) G=G.slice(0,ARW.max);
+  G.forEach(function(g){ try{
+    if(mapKind==='kakao'){ var pl=new kakao.maps.Polyline({path:g.pts.map(function(p){ return new kakao.maps.LatLng(p[0],p[1]); }),strokeWeight:1.5,strokeColor:CASE_COL,strokeOpacity:0.95,strokeStyle:'solid',zIndex:4}); pl.setMap(kmap); ARW.objs.push(pl); }
+    else ARW.objs.push(L.polyline(g.pts,{color:CASE_COL,weight:1.5,opacity:0.95,interactive:false,className:'caro-arw'}).addTo(lmap));
+  }catch(e){} });
+  ARW.n=ARW.objs.length; }
+function arwMove(){ if(ARW.t) clearTimeout(ARW.t); ARW.t=setTimeout(function(){ ARW.t=null; try{ if(!laneT) arwDraw(); }catch(e){} },180); }   /* 지도를 옮긴 뒤 : 보이는 범위에 맞춰 화살만 다시 (배율이 바뀌어 선을 다시 그릴 참이면 그쪽에서 그린다) */
 function laneMpp(){
   try{
     if(mapKind==='kakao'&&kmap){
@@ -4165,13 +4227,14 @@ function routeNote(){
   el.innerHTML=' · 경로 '+(ROUTE_RAW?'<b style="color:var(--bad)">진단용 원본(걸러내지 않은 점 — 건물 위로 선이 지나갈 수 있음)</b> '+st.raw+'점':'정리 '+st.kept+'/'+st.raw+'점 (튄 점 '+(st.jump+st.spike)+' · 정차 떨림 '+st.still+' 제외)')
     +' <a href="#" onclick="routeToggleRaw();return false;" style="color:var(--gold,#c8a96e);text-decoration:underline;">'+(ROUTE_RAW?'정리된 경로로 돌아가기':'진단용 원본 보기')+'</a>'
     +' · <a href="#" onclick="routeDiag();return false;" style="color:var(--gold,#c8a96e);text-decoration:underline;">경로 진단 파일 저장</a>'
-    +' · 도로 맞춤'+(SNAP.on?(' ('+(SNAP.busy||SNAP.queue.length?('맞추는 중'+(SNAP.prog?(' '+(SNAP.prog.i+1)+'/'+SNAP.prog.n):'')+' — 옅은 선은 아직 맞추기 전의 GPS 선'):'도로에 맞춘 선 · 가는 길과 오는 길은 두 줄(진행 방향 오른쪽) · 같은 방향으로 다시 지난 곳은 한 줄 · 도로 지도에 없는 곳은 GPS 로 지나간 선 그대로(점선 = 위성을 막 다시 잡은 직후) · 터널·지하(위성 없음)는 선을 그리지 않음')+(SNAP.off?(' · 도로 지도에 없는 곳 '+SNAP.off+'토막은 GPS 선 그대로'):'')+(SNAP.useOld?' · 예전 방식으로 맞춤':'')+(SNAP.fail?(' · <b style="color:var(--bad)">도로 지도 서버 응답 없음 '+SNAP.fail+'회</b> — 옅은 선(GPS 그대로)으로 표시, 1분 뒤 다시 시도'):'')+(SNAP.lastErr?(' · 마지막 오류: '+esc(SNAP.lastErr)):'')+')'):gpsNote(st));
+    +' · 도로 맞춤'+(SNAP.on?(' ('+(SNAP.busy||SNAP.queue.length?('맞추는 중'+(SNAP.prog?(' '+(SNAP.prog.i+1)+'/'+SNAP.prog.n):'')+' — 옅은 선은 아직 맞추기 전의 GPS 선'):'도로에 맞춘 선 · 가는 길과 오는 길은 두 줄(진행 방향 오른쪽 · 선 안의 ››› 가 진행 방향) · 같은 방향으로 다시 지난 곳은 한 줄 · 도로 지도에 없는 곳은 GPS 로 지나간 선 그대로(점선 = 위성을 막 다시 잡은 직후) · 터널·지하(위성 없음)는 선을 그리지 않음')+(SNAP.off?(' · 도로 지도에 없는 곳 '+SNAP.off+'토막은 GPS 선 그대로'):'')+(SNAP.useOld?' · 예전 방식으로 맞춤':'')+(SNAP.fail?(' · <b style="color:var(--bad)">도로 지도 서버 응답 없음 '+SNAP.fail+'회</b> — 옅은 선(GPS 그대로)으로 표시, 1분 뒤 다시 시도'):'')+(SNAP.lastErr?(' · 마지막 오류: '+esc(SNAP.lastErr)):'')+')'):gpsNote(st));
   ds.appendChild(el);
 }
 function drawRoute(){
   if(!mapKind||mapKind==='none') return;
   RF.gen=(RF.gen||0)+1;   /* ★[v110.124] 그리기 번호 — 이번에 읽은 '받은 길' 칸을 가려내는 데 쓴다 */
   routeObjs.forEach(function(o){ try{ mapKind==='kakao'?o.setMap(null):lmap.removeLayer(o); }catch(e){} }); routeObjs=[];
+  arwClear(); ARW.src=[];   /* ★[v110.125] 진행 방향 화살도 함께 지운다 */
   var RR=routeRows(TELE);
   /* ★[v110.41] 달리는 중에는 경로선을 '마커가 지나간 데까지만' 그린다. 전에는 보고가 도착하는 순간 선이 그 끝까지 먼저 그어지고 마커는 몇 초 뒤에야 따라가서, 선이 앞서고 마커가 못 따라오는 것으로 보였다.
      선 끝에서 마커까지는 마커가 움직인 자취(glTrail)가 잇고, 5초마다 그 자취를 정식 선으로 바꿔 그린다 */
@@ -4228,6 +4291,7 @@ function drawRoute(){
     parts.forEach(function(pt,pi){ if(!rCase(pt)) return; var cs=new kakao.maps.Polyline({path:KP[pi],strokeWeight:rWt(pt)+4,strokeColor:CASE_COL,strokeOpacity:pt.pend?0.3:0.75,strokeStyle:'solid'}); cs.setMap(kmap); routeObjs.push(cs); });   /* ★[v110.119] 테두리 먼저 */
     parts.forEach(function(pt,pi){ var pl=new kakao.maps.Polyline({path:KP[pi],strokeWeight:rWt(pt),strokeColor:pt.col||col,strokeOpacity:rOp(pt),strokeStyle:pt.est?'shortdash':'solid'}); pl.setMap(kmap); routeObjs.push(pl); });
     gapsL.forEach(function(sg){ var pl=new kakao.maps.Polyline({path:sg.map(function(p){return new kakao.maps.LatLng(p[0],p[1]);}),strokeWeight:3,strokeColor:'#8a93a0',strokeOpacity:0.8,strokeStyle:'shortdash'}); pl.setMap(kmap); routeObjs.push(pl); });
+    try{ ARW.src=(SNAP.on||(RF.on&&laneD()>0))?parts.map(function(pt,pi){ return (arwOk(pt)&&OL[pi]&&OL[pi].length>=2)?{line:OL[pi],w:rWt(pt)}:null; }):[]; arwDraw(); }catch(e){ try{ console.warn('[관제] arw',e); }catch(x){} }   /* ★[v110.125] 진행 방향 ››› */
     var add=function(pos,html,ya){ var ov=new kakao.maps.CustomOverlay({position:new kakao.maps.LatLng(pos[0],pos[1]),content:html,yAnchor:ya||1.4}); ov.setMap(kmap); routeObjs.push(ov); };
     if(s0&&!ROUTE_RAW) add(s0,tag('출발','#2e9e5b'));   /* ★[v110.30] '도착' 표시는 없앴다 — 달리는 동안 경로 끝을 따라다니며 계속 떴다 */
     if(stay) add(stay,tag('머문 위치 (이동 없음)','#5a6270'));
@@ -4253,6 +4317,7 @@ function drawRoute(){
     parts.forEach(function(pt,pi){ if(!rCase(pt)) return; routeObjs.push(L.polyline(pt.raw?pt.line:OL[pi],{color:CASE_COL,weight:rWt(pt)+4,opacity:pt.pend?0.3:0.75,className:'caro-case'}).addTo(lmap)); });   /* ★[v110.119] 테두리 먼저 */
     parts.forEach(function(pt,pi){ routeObjs.push(L.polyline(pt.raw?pt.line:OL[pi],{color:pt.col||col,weight:rWt(pt),opacity:rOp(pt),dashArray:pt.est?'7 7':null}).addTo(lmap)); });
     gapsL.forEach(function(sg){ routeObjs.push(L.polyline(sg,{color:'#8a93a0',weight:3,opacity:0.8,dashArray:'6 8'}).addTo(lmap)); });
+    try{ ARW.src=(SNAP.on||(RF.on&&laneD()>0))?parts.map(function(pt,pi){ return (arwOk(pt)&&OL[pi]&&OL[pi].length>=2)?{line:OL[pi],w:rWt(pt)}:null; }):[]; arwDraw(); }catch(e){ try{ console.warn('[관제] arw',e); }catch(x){} }   /* ★[v110.125] 진행 방향 ››› */
     var mk=function(pos,txt,c){ routeObjs.push(L.circleMarker(pos,{radius:7,color:c,fillColor:c,fillOpacity:0.9}).bindTooltip(txt,{permanent:true,direction:'top'}).addTo(lmap)); };
     if(s0&&!ROUTE_RAW) mk(s0,'출발','#2e9e5b');
     if(stay) mk(stay,'머문 위치 (이동 없음)','#5a6270');
