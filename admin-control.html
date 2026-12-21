@@ -876,7 +876,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.123';
+var CARO_PAGE_VER='110.124';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -2243,7 +2243,7 @@ function tlDraw(){
   P.sort(function(x,y){ return x.t-y.t; }); TL.pts=P;
   var sm=$('tlsum'); if(sm){ var cell=function(k,v){ return '<span>'+k+'<b>'+v+'</b></span>'; };
     sm.innerHTML=!TELE.length?'<span>이 날짜에는 주행 기록이 없습니다</span>':(cell('주행',km!=null?(km.toFixed(1)+' km'):'—')+cell('주행 시간',driveMs?durStr(driveMs/1000):'0분')+cell('최고',Math.round(vmax)+' km/h')+cell('충격',nImp+(nPark?(' (주차 중 '+nPark+')'):''))+cell('과속',nSpd)
-      +(TELE.length>=4000?'<span class="note">기록이 많아 최근 4,000건만 표시</span>':'')); }
+      +teleNote()); }
   if(TL.scrub!=null){ TL.sp=tlFind(TL.scrub); try{ tlMark(false); }catch(e){} }
   tlKnob();
 }
@@ -2856,6 +2856,37 @@ function notify(msg,id){
 }
 
 /* ── 선택 차량 기록 구독 (telemetry + events) ── */
+/* ★[v110.124] 하루 기록이 4,000건을 넘는 날 — 예전엔 최근 4,000건만 받아, 깨어 있는 시간이 3시간 20분쯤을 넘는 날은 앞부분이
+   경로 · 타임라인 · CSV 에서 빠졌다(12/19 : 03:53~16:37 주행이 빠짐). 이제 한도에 닿은 날만 앞 기록을 4,000건씩 더 받아 붙인다(하루 최대 TELE_CAP 건).
+   4,000건이 안 되는 날은 예전과 똑같이 동작한다(더 받지 않는다). 받는 중에 새 보고가 와서 '최근 4,000건' 창이 앞으로 밀려도, 이미 받은 것은 버리지 않는다 */
+var TELE_LIM=4000, TELE_CAP=36000, TM={tok:0,map:null,busy:false,done:false,more:0,err:''}, TM_T=0, TM_TMR=0;
+function teleReset(){ TM={tok:TM.tok+1,map:null,busy:false,done:false,more:0,err:''}; if(TM_TMR){ clearTimeout(TM_TMR); TM_TMR=0; } TM_T=0; }
+function teleTs(x){ try{ return (x&&x.ts&&x.ts.toDate)?x.ts.toDate().getTime():0; }catch(e){ return 0; } }
+function teleAll(){ var a=[], m=TM.map, k; for(k in m) a.push(m[k]); a.sort(function(p,q){ var d=teleTs(q)-teleTs(p); if(d) return d; var x=String(p._id), y=String(q._id); return x<y?1:(x>y?-1:0); }); return a; }
+function teleLive(live,full){ if(!full&&!TM.map) return live; if(!TM.map) TM.map={}; for(var i=0;i<live.length;i++) TM.map[live[i]._id]=live[i]; return teleAll(); }
+function teleOlder(b){ var db=window.FB_DB, FN=window.FB_FN, dev=devOf(), tok=TM.tok;
+  if(TM.busy||TM.done||TM.err||!TM.map||!dev) return;
+  if(!FN||!FN.getDocs){ TM.err='getDocs 없음'; try{ drawLogs(); }catch(e0){} return; }
+  var old=null, n=0, k; for(k in TM.map){ n++; var x=TM.map[k]; if(x.ts&&x.ts.toDate&&(!old||teleTs(x)<teleTs(old))) old=x; }
+  if(!old||n>=TELE_CAP){ TM.done=true; try{ drawLogs(); }catch(e){} return; }
+  TM.busy=true;
+  FN.getDocs(FN.query(FN.collection(db,'devices',dev,'telemetry'),FN.where('ts','>=',b[0]),FN.where('ts','<=',old.ts),FN.orderBy('ts','desc'),FN.limit(TELE_LIM))).then(function(s){
+    if(tok!==TM.tok) return;                    /* 그 사이 다른 차 · 다른 날짜를 골랐다 */
+    var got=0; s.forEach(function(d){ var x=d.data()||{}; x._id=d.id; if(!TM.map[x._id]){ TM.map[x._id]=x; got++; } });
+    TM.busy=false; TM.more+=got; if(s.size<TELE_LIM||got===0) TM.done=true;
+    TELE=teleAll(); ovPrune(); drawLogs();
+    if(!TM.done) setTimeout(function(){ if(tok===TM.tok) teleOlder(b); },30);
+  },function(e){ if(tok!==TM.tok) return; TM.busy=false; TM.err=String((e&&(e.code||e.message))||e||'오류'); console.warn('tele older',e); try{ drawLogs(); }catch(e2){} });
+}
+/* 기록이 6,000건을 넘는 날은 새 보고(3초마다)가 올 때마다 전부 다시 그리지 않고 5초에 한 번만 그린다 — 13,500건이면 한 번 그리는 데 1초쯤 걸린다. 그보다 적은 날은 예전처럼 올 때마다 그린다 */
+function teleNow(){ return (window.performance&&performance.now)?performance.now():Date.now(); }
+function teleDraw(){ var big=!!TM.map&&TELE.length>6000, now=teleNow();
+  if(!big||!TM_T||now-TM_T>=5000){ if(TM_TMR){ clearTimeout(TM_TMR); TM_TMR=0; } TM_T=now; ovPrune(); drawLogs(); return; }
+  if(!TM_TMR) TM_TMR=setTimeout(function(){ TM_TMR=0; TM_T=teleNow(); try{ ovPrune(); drawLogs(); }catch(e){ console.warn('tele draw',e); } },Math.max(200,5000-(now-TM_T))); }
+function teleNote(){ if(!TM.map) return ''; var n=TELE.length.toLocaleString();
+  if(TM.err) return '<span class="note">기록이 많은 날 — 앞 기록을 더 받지 못했습니다 · 최근 '+n+'건만 표시 (새로고침해 보세요)</span>';
+  if(!TM.done) return '<span class="note">기록이 많은 날 — 앞 기록 받는 중 · 지금 '+n+'건</span>';
+  return TELE.length>=TELE_CAP?('<span class="note">기록이 많아 최근 '+n+'건만 표시</span>'):('<span class="note">하루 기록 '+n+'건 모두 표시</span>'); }
 var unT=null,unE=null,unC=null;
 function subLogs(){
   var db=window.FB_DB, FN=window.FB_FN, dev=devOf();
@@ -2868,18 +2899,18 @@ function subLogs(){
       var el=$('cmdlist'); if(el) el.innerHTML=h||'<div style="padding:12px;color:var(--muted);font-size:12px;">명령 기록 없음</div>'; try{ cmdProgDraw(first); }catch(e){} },
     function(e){ console.warn('cmds',e); }); }catch(e){ console.warn('cmds',e); } }
   try{ tlReset(); EVF='all'; if(!dev) cmdProgDraw(null); }catch(e){}   /* ★[v110.42] 시각 표시 · 이벤트 거름을 처음으로 */
-  TELE=[]; EVTS=[]; EVTS_RAW=[]; drawLogs();
+  teleReset(); TELE=[]; EVTS=[]; EVTS_RAW=[]; drawLogs();
   if(!dev||!FN.query) return;
   if(!selDate) selDate=todayStr();
   syncDateInput();
   var b=dayBounds(selDate);                       /* 선택 날짜 하루치만 서버에서 조회 */
   try{
     unT=FN.onSnapshot(FN.query(FN.collection(db,'devices',dev,'telemetry'),
-        FN.where('ts','>=',b[0]),FN.where('ts','<',b[1]),FN.orderBy('ts','desc'),FN.limit(4000)),
-      function(s){ TELE=[]; s.forEach(function(d){ var x=d.data()||{}; x._id=d.id; TELE.push(x); }); ovPrune(); drawLogs(); },   /* ★[v110.34] 문서 이름(부팅 번호-기기 시계)을 같이 둔다 — 경로 점 시각을 기기 시계로 맞추는 데 쓴다 */
+        FN.where('ts','>=',b[0]),FN.where('ts','<',b[1]),FN.orderBy('ts','desc'),FN.limit(TELE_LIM)),
+      function(s){ var lv=[]; s.forEach(function(d){ var x=d.data()||{}; x._id=d.id; lv.push(x); }); TELE=teleLive(lv,lv.length>=TELE_LIM); teleDraw(); if(TM.map) teleOlder(b); },   /* ★[v110.34] 문서 이름(부팅 번호-기기 시계)을 같이 둔다 — 경로 점 시각을 기기 시계로 맞추는 데 쓴다 */
       function(err){ console.warn('tele',err); });
     unE=FN.onSnapshot(FN.query(FN.collection(db,'devices',dev,'events'),
-        FN.where('ts','>=',b[0]),FN.where('ts','<',b[1]),FN.orderBy('ts','desc'),FN.limit(500)),
+        FN.where('ts','>=',b[0]),FN.where('ts','<',b[1]),FN.orderBy('ts','desc'),FN.limit(3000)),   /* ★[v110.124] 500 → 3,000 : 사건이 많은 날 앞쪽 사건이 빠지지 않게 */
       function(s){ EVTS=[]; s.forEach(function(d){ var x=d.data()||{}; x._id=d.id;
         /* ★[v110.15] 통신이 끊겨 늦게 올라온 사건(queued) : 올라온 시각이 아니라 실제로 일어난 시각(올라온 시각 − agoSec)으로 적는다 */
         if(x.queued===true&&typeof x.agoSec==='number'&&x.agoSec>5&&x.ts&&x.ts.toDate){ try{ var t0=new Date(x.ts.toDate().getTime()-x.agoSec*1000); x.tsUp=x.ts; x.ts={toDate:function(){return t0;}}; x.late=true; }catch(e){} }
@@ -3674,8 +3705,8 @@ var DR_COL='#6f9bd1', DR_MAXACC=100, GPS_MINRUN=60;   /* ★[v110.112] 40 -> 100
      · 주차장 안 추측항법(파란 점선)은 도로에 맞추지 않는다 (도로 지도에 없는 곳이다).
    좌표(위도 · 경도)만 도로 지도 서버(router.project-osrm.org)로 보낸다 — v110.109 까지와 같다. 차량 · 고객 정보는 보내지 않는다.
    서버가 답하지 않으면 GPS 선 그대로 그리고 1분 뒤 다시 묻는다. 받은 길은 이 브라우저에 기억해 두어 같은 길을 다시 묻지 않는다. */
-var RF={on:true,legs:{},ord:[],queue:[],busy:false,ok:0,rej:0,none:0,fail:0,failT:0,lastErr:'',chunk:10,dirty:false,saveT:0,rdT:0,retryT:0,holes:[],stat:null,dv:{},chk:{},loaded:false};
-var RF_STEP=35, RF_TURN=22, RF_MIN=10, RF_GMIN=12, RF_GMAX=30, RF_BR_MAX=600, RF_KEEP=6000, RF_JOIN=2.5;
+var RF={on:true,gen:0,useG:{},legs:{},ord:[],queue:[],busy:false,ok:0,rej:0,none:0,fail:0,failT:0,lastErr:'',chunk:10,dirty:false,saveT:0,rdT:0,retryT:0,holes:[],stat:null,dv:{},chk:{},loaded:false};
+var RF_STEP=35, RF_TURN=22, RF_MIN=10, RF_GMIN=12, RF_GMAX=30, RF_BR_MAX=600, RF_KEEP=6000, RF_MEM=20000, RF_JOIN=2.5;
 /* ★[v110.122] 위성이 약한 칸 : 고층 건물 사이 · 주차장 앞뒤에서는 위성 위치가 실제 도로에서 15~66m 빗나가는데(12/17 여의도 IFC · 국제금융로 쪽),
    기기는 오차를 3~9m 라고 말한다 → 도로 지도 서버가 실제 도로를 찾아 줘도 '기록에서 너무 멀다' 며 버려 건물을 가로지르는 GPS 선이 그려졌다.
    그날 달리는 동안 위성 수는 가운데값 22개 · 하위 10% 17개 — 15개 이하이거나 기기가 말한 오차가 5m 이상인 점이 든 칸은 '위성 약함' 으로 보고,
@@ -3727,9 +3758,23 @@ function rfLoad(){ if(RF.loaded) return; RF.loaded=true; if(SNAP.noStore) return
     if(!(o&&o.v===2&&o.L)){ var o1=JSON.parse(localStorage.getItem('caro_rf1')||'null'); if(o1&&o1.v===1&&o1.L){ o={v:2,L:{}}; for(var k1 in o1.L){ if(Array.isArray(o1.L[k1])&&o1.L[k1].length>=2) o.L[k1]=o1.L[k1]; } mig=true; } }   /* ★[v110.122] 예전 기억(caro_rf1) : 도로에 맞춘 길은 그대로 쓰고, '버림 · 도로 없음' 으로 기억한 칸만 새 기준으로 다시 묻는다 */
     try{ localStorage.removeItem('caro_rf1'); }catch(x0){}
     if(o&&o.L){ for(var k in o.L){ var v=o.L[k]; if(v===0||v===-1||(Array.isArray(v)&&v.length>=2)){ RF.legs[k]=v; RF.ord.push(k); } } } if(mig) RF.dirty=true; }catch(e){} }
-function rfSave(){ if(!RF.dirty) return; RF.dirty=false; if(SNAP.noStore) return;
-  try{ if(RF.ord.length>RF_KEEP){ RF.ord.splice(0,RF.ord.length-Math.floor(RF_KEEP*0.7)).forEach(function(k){ delete RF.legs[k]; delete RF.dv[k]; delete RF.chk[k]; }); }
-    var L={}; RF.ord.forEach(function(k){ var v=RF.legs[k]; if(v!==2&&v!==undefined) L[k]=v; }); localStorage.setItem('caro_rf2',JSON.stringify({v:2,L:L})); }   /* ★[v110.122] caro_rf1 → caro_rf2 */
+/* ★[v110.124] 받은 길 기억을 둘로 나눈다. 예전엔 6,000칸을 넘으면 화면이 쓰고 있는 칸까지 지워서, 하루에 6,000칸 넘게 달린 날은
+   (하루 전체를 받는 v110.124 부터 생길 수 있다) 지운 칸을 다시 묻고 → 또 넘쳐 다른 칸을 지우고 → 도로 지도 서버에 끝없이 되물었다.
+     · 브라우저에 저장 : 가장 최근 RF_KEEP(6,000)칸 — 예전과 같은 크기
+     · 열려 있는 동안 메모리 : RF_MEM(20,000)칸을 넘으면 지금 화면이 쓰지 않는 칸부터(오래된 것부터) 지운다. 화면이 쓰는 칸(바로 앞 그리기에서
+       읽은 칸 — RF.useG)은 지우지 않으므로 되묻지 않는다. 남기는 수는 쓰는 칸의 1.25배 + 1,000 (적어도 RF_MEM 의 70%) */
+function rfSave(){ if(!RF.dirty) return; RF.dirty=false;
+  if(RF.ord.length>RF_MEM){ var g=RF.gen||0, used=0, i, k; for(i=0;i<RF.ord.length;i++){ if(RF.useG[RF.ord[i]]>=g-1) used++; }
+    var keep=Math.max(Math.floor(RF_MEM*0.7),Math.ceil(used*1.25)+1000);
+    if(RF.ord.length>Math.max(RF_MEM,Math.ceil(keep*1.2))){ var drop=RF.ord.length-keep, kept=[];
+      for(i=0;i<RF.ord.length;i++){ k=RF.ord[i]; if(drop>0&&!(RF.useG[k]>=g-1)){ drop--; delete RF.legs[k]; delete RF.dv[k]; delete RF.chk[k]; delete RF.useG[k]; } else kept.push(k); }
+      RF.ord=kept; } }
+  if(SNAP.noStore) return;
+  try{ var g2=RF.gen||0, U=[], O=[], j, kk, L={};   /* 저장할 6,000칸 : 지금 화면이 쓰는 칸 먼저(새 것부터), 남는 자리는 안 쓰는 칸 가운데 새 것 — 새로고침 뒤 같은 날을 열 때 되묻는 일을 줄인다 */
+    for(j=RF.ord.length-1;j>=0&&U.length<RF_KEEP;j--){ kk=RF.ord[j]; if(RF.useG[kk]>=g2-1) U.push(kk); }
+    for(j=RF.ord.length-1;j>=0&&U.length+O.length<RF_KEEP;j--){ kk=RF.ord[j]; if(!(RF.useG[kk]>=g2-1)) O.push(kk); }
+    O.reverse().concat(U.reverse()).forEach(function(q){ var v=RF.legs[q]; if(v!==2&&v!==undefined) L[q]=v; });
+    localStorage.setItem('caro_rf2',JSON.stringify({v:2,L:L})); }   /* ★[v110.122] caro_rf1 → caro_rf2 */
   catch(e){ try{ localStorage.removeItem('caro_rf2'); }catch(x){} } }
 function rfPut(k,v){ if(RF.legs[k]===undefined||RF.legs[k]===2) RF.ord.push(k); RF.legs[k]=v; RF.dirty=true; delete RF.dv[k]; delete RF.chk[k]; }
 /* 선이 꺾인 각도의 합(도)과 한 곳에서 가장 크게 꺾인 각도(도). 3m 안 되는 짧은 변은 건너뛴다 */
@@ -3854,6 +3899,7 @@ function rfRun(L){
   rfLoad();
   var n=L.length, A=rfAnchors(L), ended=(Date.now()-L[n-1].t>120000), m=A.length-1, i, j, z, q, need=[], P=[], S=RF.stat;
   for(i=0;i<m;i++){ var a=L[A[i]], b=L[A[i+1]], k=rfKey(a,b), c=RF.legs[k], ch=[], vs=0, vn=0;
+    if(c!==undefined&&c!==2) RF.useG[k]=RF.gen;   /* ★[v110.124] 지금 화면이 쓰는 칸 (rfSave 가 지우지 않는다) */
     for(z=A[i];z<=A[i+1];z++){ ch.push([L[z].lat,L[z].lng]); if(L[z].v!=null&&isFinite(L[z].v)){ vs+=Number(L[z].v); vn++; } }
     var road=false;
     if(Array.isArray(c)){
@@ -4124,6 +4170,7 @@ function routeNote(){
 }
 function drawRoute(){
   if(!mapKind||mapKind==='none') return;
+  RF.gen=(RF.gen||0)+1;   /* ★[v110.124] 그리기 번호 — 이번에 읽은 '받은 길' 칸을 가려내는 데 쓴다 */
   routeObjs.forEach(function(o){ try{ mapKind==='kakao'?o.setMap(null):lmap.removeLayer(o); }catch(e){} }); routeObjs=[];
   var RR=routeRows(TELE);
   /* ★[v110.41] 달리는 중에는 경로선을 '마커가 지나간 데까지만' 그린다. 전에는 보고가 도착하는 순간 선이 그 끝까지 먼저 그어지고 마커는 몇 초 뒤에야 따라가서, 선이 앞서고 마커가 못 따라오는 것으로 보였다.
@@ -4233,6 +4280,7 @@ function csvRows(){   /* ★[v110.53] CSV 내보내기와 [자동 확인] 이 �
   return rows;
 }
 function csvExport(){
+  if(TM.map&&!TM.done&&!TM.err){ try{ toast('앞 기록을 받는 중입니다 — 잠시 뒤 다시 눌러 주세요 (지금 '+TELE.length.toLocaleString()+'건)'); }catch(e){} return; }   /* ★[v110.124] 덜 받은 채로 저장하지 않는다 */
   var rows=csvRows();
   var csv='﻿'+rows.map(function(r){return r.map(function(c){ var t=csvCell(c); return /[",\n]/.test(t)?('"'+t.replace(/"/g,'""')+'"'):t; }).join(',');}).join('\n');   /* ★[v108] 쉼표 처리 */
   var a=document.createElement('a');
