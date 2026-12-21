@@ -89,8 +89,33 @@ if (__CONSOLE_P) {
   window.FB_AUTH = __CONSOLE_P.FB_AUTH;
   window.FB_DB = __CONSOLE_P.FB_DB;
   window.FB_STORAGE = __CONSOLE_P.FB_STORAGE;
-  window.FB_CALL = __CONSOLE_P.FB_CALL;
-  window.FB_FN = Object.assign({}, __CONSOLE_P.FB_FN, { signOut: function () { return Promise.resolve(); } });
+  /* ★[콘솔 v1.1.1] 품긴 화면(iframe)에서 만든 값은 다른 창(realm)의 것이라, 바깥 창의 Firebase 가 'Date · 객체' 로 알아보지 못하고 거부한다
+     ('Unsupported field value: a custom Date object' · 'Data must be an object').
+     그래서 콘솔 안에서만 ① 날짜로 찾는 주행 기록 · 사건 조회가 모두 비고 ② 운영관리의 저장(setDoc)이 모두 실패했다.
+     → 값을 넘기기 직전에 바깥 창의 Date · Array · Object 로 다시 만들어 넘긴다. 서버 객체(serverTimestamp · arrayUnion · 문서 참조)는 그대로 */
+  const __P = __CONSOLE_P, __PF = __CONSOLE_P.FB_FN;
+  const __toP = function (v, depth) {
+    if (v === null || typeof v !== 'object') return v;
+    depth = (depth || 0) + 1; if (depth > 40) return v;
+    if (Array.isArray(v)) { const a = new __P.Array(); for (let i = 0; i < v.length; i++) a.push(__toP(v[i], depth)); return a; }
+    if (Object.prototype.toString.call(v) === '[object Date]') return new __P.Date(v.getTime());
+    const pr = Object.getPrototypeOf(v);
+    if (pr === null || pr === Object.prototype || pr === __P.Object.prototype) {
+      const o = new __P.Object(); Object.keys(v).forEach(function (k) { o[k] = __toP(v[k], depth); }); return o;
+    }
+    return v;
+  };
+  const __mapP = function (args) { return Array.prototype.map.call(args, function (x) { return __toP(x); }); };
+  window.FB_CALL = function (name, data) { return __P.FB_CALL(name, __toP(data)); };
+  window.FB_FN = Object.assign({}, __PF, {
+    signOut: function () { return Promise.resolve(); },
+    where: function (f, op, v) { return __PF.where(f, op, __toP(v)); },
+    setDoc: function (ref, data, opt) { return arguments.length > 2 ? __PF.setDoc(ref, __toP(data), __toP(opt)) : __PF.setDoc(ref, __toP(data)); },
+    arrayUnion: function () { return __PF.arrayUnion.apply(null, __mapP(arguments)); },
+    arrayRemove: function () { return __PF.arrayRemove.apply(null, __mapP(arguments)); },
+    uploadString: function (ref, val, fmt, meta) { return __PF.uploadString(ref, val, fmt, __toP(meta)); }
+  });
+  window.__caroToParent = __toP;
   window.CARO_IN_CONSOLE = true;
   if (!window.caroOnAuth) {
     window.caroAuthState = { resolved: true, user: window.FB_AUTH.currentUser || null };
