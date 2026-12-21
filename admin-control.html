@@ -876,7 +876,7 @@ html[data-theme="light"] .mappill,html[data-theme="light"] .mtb,html[data-theme=
      · 확인은 version.txt 의 맨 앞 96바이트만 받는다(한 번에 0.1KB 남짓) → 1초마다 물어도 부담이 없다
      · 새 버전 번호가 보이면 이 화면 파일(admin-control.html)도 새것으로 바뀌었는지 먼저 확인한 뒤에 바꾼다(번호만 먼저 바뀌고 화면 파일이 아직 옛것이면 5초마다 다시 본다)
      · 글자를 입력하는 중이면 끝날 때까지(최대 30초) 기다린다. 같은 버전으로는 3번까지만 시도한다. 화면을 안 보고 있을 때(다른 탭·화면 꺼짐)는 30초마다 */
-var CARO_PAGE_VER='110.125';
+var CARO_PAGE_VER='110.126';
 var CARO_UPD={busy:false,bad:0,last:0,ver:null,seen:0,htmlT:0,tries:0,going:false};
 function caroVerNewer(v){ var a=CARO_PAGE_VER.split('.'), b=String(v).split('.'); return Number(b[0])>Number(a[0])||(Number(b[0])===Number(a[0])&&Number(b[1])>Number(a[1])); }
 function caroTyping(){ try{ var g=document.getElementById('gate'); if(!(g&&g.style.display==='none')) return false;   /* 로그인 전 화면에서는 기다리지 않는다 */
@@ -1550,7 +1550,31 @@ function repModeTxt(v){ var lv=(v.repLv!=null)?v.repLv:(v.repMin?2:0);
 function upTxt(s){ return s<120?(s+'초'):(s<7200?Math.floor(s/60)+'분':(s<172800?Math.floor(s/3600)+'시간':Math.floor(s/86400)+'일')); }
 var RST_KO={poweron:'전원 켜짐',brownout:'전압 순간 저하',wdt:'멈춤 감시 재시작',panic:'프로그램 오류',sw:'명령·자체 재시작',sleep:'절전에서 깸','sw-cmd':'관제 재부팅 명령','sw-ota':'원격 업데이트 적용','sw-otaback':'업데이트 되돌림','sw-net':'통신 2시간 두절'};
 function rstTxt(r){ return RST_KO[r]||(/^sw-mem/.test(r)?('여유 메모리 부족 '+r.replace('sw-mem','')):r); }
-function mstDur(v){ if(typeof v.mstateSec!=='number') return ''; var s=v.mstateSec+(v.lastSeen?Math.max(0,Math.floor((Date.now()-v.lastSeen.getTime())/1000)):0);
+/* ★[v110.126] '주차 N분째 · 정차 N분째' 가 서 있는 동안 자꾸 0부터 다시 세던 것 — 기기는 상태 이름이 바뀔 때마다(주차 ↔ 흔들림 · 정차 ↔ 위성 없는 떨림) 시간을 다시 센다.
+   12/19 : 지하주차장에 75분 서 있는 동안 상태가 9번 바뀌어, 40분 넘게 세워 둔 차가 '주차 4분째' 로 보였다.
+   · 주차(시동 꺼짐) : 기기가 따로 세는 '시동 끈 뒤 시간'(accOffSec)을 쓴다 — 그 뒤 움직인 것을 봤으면(견인 등) 그때부터
+   · 정차(시동 켠 채) : 선택한 차는 오늘 기록에서 '시동 켠 채 서 있기 시작한 때' 를 찾아 쓴다 (다른 차는 기기 값 그대로 — 펌웨어가 standSec 을 보내면 그 값)
+   · 흔들림 · 움직이는 상태는 예전 그대로(그 상태가 이어진 시간) */
+var MVSEEN={};
+function stillX(){ try{ return stillIdxC(TELE); }catch(e){ return null; } }
+function stillSince(kind){   /* kind 'off'(주차) · 'on'(정차) → {t0:그 상태로 서 있기 시작한 때(모르면 0), lastM:마지막으로 움직인 때(없으면 0)} · 오늘 기록이 아니면 null */
+  if(selDate&&selDate!==todayStr()) return null;
+  var X=stillX(); if(!X||!X.R.length) return null;
+  var R=X.R, lastM=X.M.length?X.M[X.M.length-1]:0, t0=0, i;
+  for(i=R.length-1;i>=0;i--){ var r=R[i]; if(r.ev||r.t<=lastM) break;
+    var kd=(r.st==='park'||r.st==='shake')?'off':((r.st==='stop'||r.st==='move')?'on':''); if(kd&&kd!==kind) break; if(kd) t0=r.t; }
+  return {t0:t0,lastM:lastM}; }
+function standSec(v,age){
+  var st=v.mstate, now=Date.now(), w=null, S=null, mv=MVSEEN[v.id]||0;
+  if(st!=='park'&&st!=='stop') return null;
+  if(typeof v.standSec==='number'&&v.standSec>=0) return v.standSec+age;
+  if(selId&&v.id===selId){ try{ S=stillSince(st==='park'?'off':'on'); }catch(e){ S=null; } if(S&&S.lastM>mv) mv=S.lastM; }
+  if(st==='park'&&!v.acc&&typeof v.accOffSec==='number'&&v.accOffSec>0) w=v.accOffSec+age;
+  else if(S&&S.t0) w=Math.floor((now-S.t0)/1000);
+  if(w!=null&&mv>0){ var cap=Math.floor((now-mv)/1000); if(cap>=0&&w>cap) w=cap; }
+  return w; }
+function mstDur(v){ if(typeof v.mstateSec!=='number') return ''; var age=v.lastSeen?Math.max(0,Math.floor((Date.now()-v.lastSeen.getTime())/1000)):0, s=v.mstateSec+age;
+  try{ var w=standSec(v,age); if(w!=null&&w>s) s=w; }catch(e){}
   return s<60?(s+'초째'):(s<3600?(Math.floor(s/60)+'분째'):(Math.floor(s/3600)+'시간 '+Math.floor(s%3600/60)+'분째')); }
 function ago(t){ if(!t)return '—'; var s=Math.floor((Date.now()-t.getTime())/1000);
   if(s<5)return '방금'; if(s<60)return s+'초 전'; if(s<3600)return Math.floor(s/60)+'분 전'; return Math.floor(s/3600)+'시간 전'; }
@@ -2783,6 +2807,7 @@ function remap(){
     v.impact=(d.impact===true); v.over=(d.over===true); v.moving=(d.moving===true);
     /* ★[v110.14] 움직임 상태 7가지 (v9.9-precise11 부터 보냄) — 없으면(옛 펌웨어) 빈값 → 예전처럼 주행중/정지 두 가지 */
     v.mstate=(typeof d.mstate==='string')?d.mstate:''; v.mstateSec=num(d.mstateSec);
+    v.standSec=(typeof d.standSec==='number'&&isFinite(d.standSec))?d.standSec:null; if(ls&&(v.mstate==='drive'||v.mstate==='slow'||v.mstate==='tow')) MVSEEN[v.id]=ls.getTime();   /* ★[v110.126] 서 있은 시간(새 펌웨어가 보내면) · 이 화면이 본 마지막 움직임 */
     v.fw=d.fw||''; v.ota=d.ota||''; v.lastSeen=ls; v.repMin=(d.repMin===true); v.rep400=num(d.rep400);
     /* ★[v110.100] 펌웨어 FW85 : 보고 단계(0 보통 · 1 가벼운 보고 · 2 최소 보고) · 여유 메모리 · 켜진 뒤 시간 · 켜진 까닭 · CAN 읽은 횟수 */
     v.fw85=Number((/precise(\d+)/.exec(v.fw)||[])[1])>=85;   /* 옛 펌웨어로 되돌린 기기에 남은 값은 쓰지 않는다 */
@@ -3173,9 +3198,12 @@ function covHas(e,a,b){ var C=e.cov||[], i; for(i=C.length-1;i>=0;i--){ if(C[i][
 var SNAP_OFF=3;
 /* ★[v110.113] 같은 길을 오가면 두 줄로 : v110.112 의 도로 맞춤은 가는 길 · 오는 길을 둘 다 같은 도로 가운데 선에 올려 한 줄로 겹쳐 그렸다.
    도로에 맞춘 선(과 그 사이 회색 점선)을 진행 방향의 오른쪽(우측 통행)으로 화면에서 LANE_PX 픽셀만큼 옮겨 그린다 → 반대로 지나간 길은 도로 반대편에 나란히 한 줄 더.
-   · 옮기는 양 = LANE_PX × 지금 배율의 '픽셀당 미터' → 확대 · 축소해도 두 줄 사이가 늘 약 7픽셀 (선 굵기 5) · 배율이 바뀌면 다시 그린다(laneZoom)
+   · 옮기는 양 = LANE_PX × 지금 배율의 '픽셀당 미터' · 배율이 바뀌면 다시 그린다(laneZoom)
+   · ★[v110.126] 단, 실제 거리로 LANE_M(3.5m = 차로 한 칸)을 넘기지 않는다 — v110.125 는 화면 픽셀로만 정해, 축소하면 7픽셀이 수십 m 가 되어 선이 도로 밖 건물 위로 올라갔다
+     (픽셀당 1m 에서 7m · 4m 에서 28m · 8m 에서 56m). 이제 확대했을 때만 7픽셀까지 벌어지고, 축소할수록 도로 폭에 맞춰 좁아진다.
+     아주 축소해 3.5m 가 2픽셀도 안 될 때는 2픽셀만 옮긴다(LANE_PX_MIN — 지도에 그려진 도로 선 안쪽). 두 줄 사이가 좁아지면 선도 가늘게 그려(5 → 4 → 3픽셀 · laneWt) 사이의 어두운 틈이 남게 한다
    · 추측항법 파란 점선(기록된 위치 그대로) · '기록 그대로' 보기(ROUTE_RAW)는 옮기지 않는다 · 지도 배율을 알 수 없으면 옮기지 않는다 */
-var LANE_PX=7, laneT=null;   /* ★[v110.125] 3.5 → 7 : 두 선 가운데 사이 14픽셀(테두리끼리 5픽셀 떨어진다). 12/21 : 두 줄이 맞붙어 어느 쪽이 가는 길인지 알 수 없었다 */
+var LANE_PX=7, LANE_M=3.5, LANE_PX_MIN=2, LANE_W=0, laneT=null;   /* ★[v110.125] 3.5 → 7 : 두 선 가운데 사이 14픽셀(테두리끼리 5픽셀 떨어진다). 12/21 : 두 줄이 맞붙어 어느 쪽이 가는 길인지 알 수 없었다 · ★[v110.126] LANE_M · LANE_PX_MIN · LANE_W(이번에 그릴 선 굵기 상한 · 0 = 그대로) */
 /* ★[v110.125] 진행 방향 화살 : 달린 실선 안에 ››› 를 어두운 가는 선으로 그린다. 반대로 지나간 줄에서는 ‹‹‹ 로 보인다(선이 그려진 차례 = 달린 차례).
    · 화면에서 약 120픽셀마다 한 묶음(꺾쇠 3개 · 길이 약 14픽셀 · 선 굵기 안) · 25도 넘게 꺾이거나 선이 접힌 자리는 건너뛴다
    · 지도에 보이는 범위만 그린다. 많으면(ARW.max 묶음 초과) 간격을 두 배씩 넓힌다. 지도를 옮기거나 배율을 바꾸면 다시 그린다(arwMove)
@@ -3252,7 +3280,9 @@ function laneMpp(){
       var d2=_m([a.lat,a.lng],[b.lat,b.lng]); return (d2>0&&isFinite(d2))?d2/100:0; }
   }catch(e){}
   return 0; }
-function laneD(){ var m=laneMpp(); return m>0?Math.max(0.5,Math.min(120,LANE_PX*m)):0; }
+function lanePx(m){ if(m==null) m=laneMpp(); return (m>0)?Math.max(LANE_PX_MIN,Math.min(LANE_PX,LANE_M/m)):0; }   /* ★[v110.126] 한쪽으로 옮기는 화면 픽셀 : 실제 3.5m 까지 · 2~7픽셀 */
+function laneD(){ var m=laneMpp(); return m>0?Math.max(0.5,Math.min(120,lanePx(m)*m)):0; }
+function laneWt(){ if(ROUTE_RAW||SNAP.on||!RF.on) return 0; var px=lanePx(); return (px>0)?Math.max(3,Math.min(5,Math.round(2*px)-3)):0; }   /* ★[v110.126] 두 줄 가운데 사이(2×px)에서 어두운 틈 약 3픽셀을 남기는 선 굵기 (3~5 · 한쪽 3.75픽셀 이상 5 · 3.25픽셀 이상 4 · 그 아래 3) */
 /* 옮기기 전에 '짧게 되돌아간 점'(위성 흔들림 · 막힌 길에서 몇 m 뒤로 찍힌 점)을 뺀다 — 그대로 두면 그 점에서 오른쪽이 반대로 뒤집혀 선이 옆으로 7픽셀 지그재그가 된다.
    앞뒤 변 가운데 짧은 쪽이 lim 보다 짧고 150° 넘게 꺾인 점만 뺀다 · 처음 · 끝 점은 그대로(이어진 선끼리 끝이 맞는다) · 실제로 돌아 나온 길(양쪽 변이 긴 U턴)은 남는다 */
 function laneDespike(L,lim){
@@ -3469,21 +3499,83 @@ function jogParts(parts){
   return out;
 }
 /* ★[v110.103] 정차 표시 : 속도 3km/h 이하로 90초 넘게 한 자리(35m 안)에 머문 곳.
-   12/8 : 주유소(도로 지도에 없는 곳)에서 2분 선 자리가 선에도 표시에도 없어 '주유소에 간 것' 이 지도에서 보이지 않았다. 점은 2.7초마다 찍히므로 정차 구간의 점들로 위치(가운데 값)와 시작·끝 시각을 구한다 */
-function stopList(rows){
-  var P=[]; rows.forEach(function(t){ var la=Number(t.lat), lo=Number(t.lng), ms=toMs(t.ts), v=(t.speed!=null&&isFinite(Number(t.speed)))?Number(t.speed):null;
-    if(!isFinite(la)||!isFinite(lo)||!ms||v==null) return; P.push({la:la,lo:lo,t:ms,v:v}); });
+   12/8 : 주유소(도로 지도에 없는 곳)에서 2분 선 자리가 선에도 표시에도 없어 '주유소에 간 것' 이 지도에서 보이지 않았다. 점은 2.7초마다 찍히므로 정차 구간의 점들로 위치(가운데 값)와 시작·끝 시각을 구한다
+   ★[v110.126] 선 시간 바로잡기 — 12/20 : 19:30~20:33 한 자리에 62분 세워 둔 것이 '정차 4분 · 19:30~19:34' 로 찍혔다.
+   까닭 : 보고 사이가 5분 넘게 비면 거기서 끊었는데, 시동을 끈 차는 보고가 뜸하게 온다(그날 3분 · 23분 · 34분 간격, 위치 없이 온 보고도 있다).
+   고친 것 : ① 같은 자리(35m 안)에 서 있는 동안은 보고가 뜸해도 잇는다. 5분 넘게 빈 사이는 그날 기록 전체(all)에서 '움직인 흔적' 을 찾아, 있을 때만 끊는다
+              움직인 흔적 = 주행 · 서행 · 견인 보고가 20초 안에 2건 이상 또는 시속 8km 이상 · 위성 없이 움직임(move)이 5건 이상이거나 15초 넘게 이어짐 · 계기판 거리가 0.25km 넘게 늘어남
+            ② 위치 없이 온 '서 있음' 보고도 머문 시간으로 친다(앞뒤로 움직인 흔적이 나오기 전까지)
+            ③ 점 몇 개(위성 흔들림)로 둘로 갈린 같은 자리는 하나로 묶는다 — 움직인 흔적이 없고, 사이의 점이 5개 이하이거나 모두 그 자리일 때만
+            ④ 머문 동안 시동을 끈 적이 있으면 '주차', 켠 채였으면 '정차' · 오늘 기록에서 아직 그 자리에 있으면 '주차 중 · 19:30부터'
+   all 을 주지 않으면(예전 호출) 5분 넘게 빈 곳에서 예전처럼 끊는다 */
+var STOP_GAP=300000, STOP_R=35, STOP_V=3;
+/* 그날 기록 전체 → 시각순 요약 R[{t,st,v,od,mv,ev}] · 움직인 흔적이 있는 때 M[] · 계기판 거리 O[[t,km]] · 시동 꺼진 채였던 때 OFF[] */
+var SIX={a:null,n:-1,id:'',X:null};
+function stillIdxC(all){ var id=(all&&all.length)?String(all[0]._id)+'|'+String(all[all.length-1]._id):''; if(SIX.a!==all||SIX.n!==all.length||SIX.id!==id){ SIX={a:all,n:all.length,id:id,X:stillIdx(all)}; } return SIX.X; }   /* 같은 기록이면 다시 셈하지 않는다(지도를 다시 그릴 때마다 · 위쪽 시간 표시) */
+function stillIdx(all){
+  var src=(all||[]), n0=src.length, KS=new Array(n0), MS=new Array(n0), off={}, R=[], M=[], O=[], OFF=[], T=[], i, j, q;
+  for(i=0;i<n0;i++){ var d0=src[i], k0=d0?rtIdMs(d0._id):null, m0=d0?toMs(d0.ts):0; KS[i]=k0; MS[i]=m0; if(k0&&m0){ var o0=m0-k0.ms; if(off[k0.b]==null||o0<off[k0.b]) off[k0.b]=o0; } }   /* 보고마다 '기기에서 만들어진 때'(서버 시계에 맞춘 값)를 쓴다 — 늦게 닿은 보고도 제자리에 놓인다. 문서 이름에 기기 시계가 없으면 닿은 때 · 15분 넘게 늦게 닿은 것은 제때를 알 수 없어 뺀다 */
+  var ck=function(d){ var ms=toMs(d&&d.ts), k=rtIdMs(d&&d._id); if(k&&ms&&off[k.b]!=null){ var c=k.ms+off[k.b]; return (ms-c>=0&&ms-c<=900000)?c:-1; } return ms; };
+  for(i=0;i<n0;i++){ var d=src[i]; if(!d||!MS[i]) continue; var t=MS[i], kk=KS[i]; if(kk&&off[kk.b]!=null){ var cc=kk.ms+off[kk.b]; if(t-cc>=0&&t-cc<=900000) t=cc; else continue; }
+    var v=(d.speed!=null&&d.speed!==''&&isFinite(Number(d.speed)))?Number(d.speed):null, st=(typeof d.mstate==='string')?d.mstate:'';
+    var od=(d.odometer!=null&&d.odometer!==''&&isFinite(Number(d.odometer))&&Number(d.odometer)>0)?Number(d.odometer):null;
+    R.push({t:t,st:st,v:v,od:od,mv:(st==='drive'||st==='slow'||st==='tow'||(v!=null&&v>5)),ev:false}); }
+  R.sort(function(x,y){ return x.t-y.t; });
+  for(i=0;i<R.length;i++){ var r=R[i]; if(r.od!=null) O.push([r.t,r.od]); if(r.st==='park'||r.st==='shake') OFF.push(r.t);
+    if(r.mv&&((r.v!=null&&r.v>=8)||(i>0&&R[i-1].mv&&r.t-R[i-1].t<=20000)||(i+1<R.length&&R[i+1].mv&&R[i+1].t-r.t<=20000))) r.ev=true; }
+  for(i=0;i<R.length;i++){ if(R[i].st!=='move') continue; j=i; while(j+1<R.length&&R[j+1].st==='move'&&R[j+1].t-R[j].t<=20000) j++;   /* 위성 없이 움직임 : 시동 걸 때의 떨림(1~3건 · 몇 초)은 움직인 것으로 치지 않는다 */
+    if(j-i+1>=5||R[j].t-R[i].t>=15000||(i>0&&R[i-1].ev&&R[i].t-R[i-1].t<=20000)||(j+1<R.length&&R[j+1].ev&&R[j+1].t-R[j].t<=20000)){ for(q=i;q<=j;q++) R[q].ev=true; }
+    i=j; }
+  for(i=0;i<R.length;i++){ T.push(R[i].t); if(R[i].ev) M.push(R[i].t); }
+  var after=function(A,t){ var lo=0, hi=A.length; while(lo<hi){ var md=(lo+hi)>>1; if(A[md]>t) hi=md; else lo=md+1; } return lo; };   /* A 에서 t 보다 큰 첫 자리 */
+  var X={R:R,M:M,O:O,OFF:OFF,T:T,last:R.length?R[R.length-1].t:0,after:after,ck:ck};
+  X.nextM=function(t){ var k=after(M,t); return k<M.length?M[k]:0; };      /* t 뒤 처음 움직인 때 (없으면 0) */
+  X.prevM=function(t){ var k=after(M,t-1); return k>0?M[k-1]:0; };         /* t 앞 마지막으로 움직인 때 (없으면 0) */
+  X.moved=function(a,b){ var m=X.nextM(a+1000); if(m&&m<b-1000) return true;
+    var oa=null, ob=null, z; for(z=0;z<O.length;z++){ if(O[z][0]<=a+2000) oa=O[z][1]; else if(O[z][0]>=b-2000){ ob=O[z][1]; break; } }
+    return (oa!=null&&ob!=null&&ob-oa>=0.25); };
+  X.offIn=function(a,b){ var k=after(OFF,a-3001); return k<OFF.length&&OFF[k]<=b+3000; };
+  X.stand=function(r){ return !r.ev&&!r.mv&&(r.st==='stop'||r.st==='park'||r.st==='shake'||r.st==='move'||(r.st===''&&r.v!=null&&r.v<=STOP_V)); };   /* 서 있다고 볼 수 있는 보고 */
+  return X; }
+function stopList(rows,all,opt){
+  var P=[]; rows.forEach(function(t){ if(t.lat==null||t.lng==null) return; var la=Number(t.lat), lo=Number(t.lng), ms=toMs(t.ts), v=(t.speed!=null&&isFinite(Number(t.speed)))?Number(t.speed):null;
+    if(!isFinite(la)||!isFinite(lo)||!ms||v==null||la<33||la>39.5||lo<124||lo>132) return; P.push({la:la,lo:lo,t:ms,v:v}); });   /* ★[v110.126] 한국 밖 · 숫자가 아닌 좌표는 뺀다(경로 선과 같은 기준) */
   P.sort(function(a,b){ return a.t-b.t; });
-  var out=[], i=0, med=function(a){ a=a.slice().sort(function(x,y){ return x-y; }); return a[a.length>>1]; };
+  var X=null, EO=[], cutT=(opt&&opt.cut>0)?opt.cut:0; if(all){ try{ X=stillIdxC(all); }catch(e){ X=null; try{ console.warn('[관제] stillIdx',e); }catch(x){} } }
+  if(X&&opt&&opt.evs){ opt.evs.forEach(function(e){ if(e&&e.event==='acc_off'){ var te=X.ck(e); if(te>0) EO.push(te); } }); }   /* 시동 끔 사건(보고가 뜸한 동안에도 남는다) */
+  var offEv=function(a,b){ for(var z=0;z<EO.length;z++){ if(EO[z]>=a-3000&&EO[z]<=b+3000) return true; } return false; };
+  var out=[], C=[], i=0, j, k, med=function(a){ a=a.slice().sort(function(x,y){ return x-y; }); return a[a.length>>1]; };
   while(i<P.length){
-    if(P[i].v>3){ i++; continue; }
-    var j=i, sla=P[i].la, slo=P[i].lo, n=1;
-    while(j+1<P.length){ var q=P[j+1]; if(q.v>3||q.t-P[j].t>300000) break; if(distM(sla/n,slo/n,q.la,q.lo)>35) break; j++; sla+=q.la; slo+=q.lo; n++; }
-    var dur=P[j].t-P[i].t;
-    if(dur>=90000&&n>=3){ var A=P.slice(i,j+1); out.push({pos:[med(A.map(function(z){ return z.la; })),med(A.map(function(z){ return z.lo; }))],t0:P[i].t,t1:P[j].t,dur:dur}); }
+    if(P[i].v>STOP_V){ i++; continue; }
+    j=i; var sla=P[i].la, slo=P[i].lo, n=1;
+    while(j+1<P.length){ var q=P[j+1]; if(q.v>STOP_V) break; if(distM(sla/n,slo/n,q.la,q.lo)>STOP_R) break;
+      if(q.t-P[j].t>STOP_GAP&&(!X||X.moved(P[j].t,q.t))) break;
+      j++; sla+=q.la; slo+=q.lo; n++; }
+    C.push({ix:[[i,j]],i:i,j:j,n:n,t0:P[i].t,t1:P[j].t,la:sla/n,lo:slo/n});
     i=j+1; }
+  if(X){ var D=[];   /* ③ */
+    C.forEach(function(c){ var p=D.length?D[D.length-1]:null, ok=false;
+      if(p&&distM(p.la,p.lo,c.la,c.lo)<=STOP_R&&!X.moved(p.t1,c.t0)){ ok=true; if(c.i-p.j-1>5){ for(k=p.j+1;k<c.i;k++){ if(distM(p.la,p.lo,P[k].la,P[k].lo)>STOP_R){ ok=false; break; } } } }   /* 사이의 점이 5개 이하(튄 점)이거나, 더 많아도 모두 그 자리일 때 */
+      if(!ok&&p&&D.length>=2&&p.n<=5){ var pp=D[D.length-2];   /* 튄 점 몇 개가 따로 한 묶음이 된 경우 : 그 앞 묶음과 같은 자리면 튄 묶음은 버리고 잇는다 */
+        if(distM(pp.la,pp.lo,c.la,c.lo)<=STOP_R&&c.i-pp.j-1<=5&&!X.moved(pp.t1,c.t0)){ D.pop(); p=pp; ok=true; } }
+      if(ok){ p.ix.push([c.i,c.j]); p.la=(p.la*p.n+c.la*c.n)/(p.n+c.n); p.lo=(p.lo*p.n+c.lo*c.n)/(p.n+c.n); p.n+=c.n; p.t1=c.t1; p.j=c.j; } else D.push(c); });
+    C=D; }
+  var prevEnd=0;
+  C.forEach(function(c){
+    var t0=c.t0, t1=c.t1, n=c.n;
+    if(X){   /* ② 위치 없이 온 '서 있음' 보고 : 앞뒤로 움직인 흔적 · 다른 경로 점이 나오기 전까지 */
+      var lo=Math.max(prevEnd,(c.i>0?P[c.i-1].t:0),X.prevM(c.t0)), nm=X.nextM(c.t1), hi=Math.min((c.j+1<P.length?P[c.j+1].t:Infinity),(nm||Infinity),(cutT?cutT+1:Infinity)), R=X.R, a0=X.after(X.T,lo), z;
+      for(z=a0;z<R.length&&R[z].t<c.t0;z++){ if(X.stand(R[z])){ if(R[z].t<t0) t0=R[z].t; n++; } }
+      for(z=X.after(X.T,c.t1);z<R.length&&R[z].t<hi;z++){ if(X.stand(R[z])){ if(R[z].t>t1) t1=R[z].t; n++; } }
+    }
+    prevEnd=t1;
+    var dur=t1-t0;
+    if(dur>=90000&&n>=3){ var la=[], lg=[]; c.ix.forEach(function(r){ for(k=r[0];k<=r[1];k++){ la.push(P[k].la); lg.push(P[k].lo); } });
+      out.push({pos:[med(la),med(lg)],t0:t0,t1:t1,dur:dur,off:!!(X&&(X.offIn(t0,t1)||offEv(t0,t1))),open:!!(X&&opt&&opt.today&&!cutT&&X.last&&t1>=X.last-5000),first:(X?(c.ix[0][0]===0):true)}); }
+  });
   return out;
 }
+function stopLab(d){ var k=d.off?'주차':'정차'; return d.open?(k+' 중 · '+hms(d.t0)+'부터'):(k+' '+stopTxt(d)+' · '+hms(d.t0)+'~'+hms(d.t1)); }   /* ★[v110.126] */
 function nearLine(lines,pos){   /* lines : [[위도,경도],…] 여러 줄 · 가장 가까운 선 위의 점과 거리(m) */
   var best=null, kx=111320*Math.cos(pos[0]*0.0174532925), KY=111320;
   lines.forEach(function(L){ if(!L||L.length<2) return;
@@ -4031,7 +4123,7 @@ var GAP_COL='#8a93a0', HOLE_S=10000, HOLE_M=150;
    테두리는 달린 선 · 지하도로 점선에만(회색 '기록 끊김' 점선 · 기록 그대로 보기는 그대로). 모든 테두리를 먼저 깔고 그 위에 색 선을 그린다(양방향 두 줄이 서로 가리지 않게) */
 var CASE_COL='#1e2229';
 function rCase(pt){ return !!pt&&!ROUTE_RAW&&!pt.raw&&!pt.gap&&!pt.dr; }
-function rWt(pt){ return pt.raw?2:(pt.gap?3:((pt.est||pt.pend)?4:5)); }
+function rWt(pt){ var w=pt.raw?2:(pt.gap?3:((pt.est||pt.pend)?4:5)); return (LANE_W>0&&w>LANE_W&&!pt.raw&&!pt.gap&&!pt.dr)?LANE_W:w; }   /* ★[v110.126] 축소해 두 줄 사이가 좁을 때는 가늘게 */
 function rOp(pt){ return pt.pend?0.5:(pt.raw?0.9:((pt.gap||pt.dr)?0.8:(pt.est?0.95:1))); }
 function pkBetween(t1,t2){ return !!(RF.pkIv&&RF.pkIv.some(function(iv){ return iv[0]>=t1-3000&&iv[1]<=t2+3000&&iv[1]>iv[0]-1; })); }   /* ★[v110.121] 두 점 사이에 주차장 · 실내에 있던 시간이 들어 있다 */
 function gpsHole(a,b){ return snapIsGap(a,b)||((b.t-a.t)>HOLE_S&&_hv(a,b)>HOLE_M)||((b.t-a.t)>HOLE_S&&pkBetween(a.t,b.t)); }   /* ★[v110.121] 12/17 인천시청 · 주안 : 주차장에 들어간 점과 나온 점(145m · 113m)을 곧게 이어 건물을 가로질렀다 */
@@ -4233,6 +4325,7 @@ function routeNote(){
 function drawRoute(){
   if(!mapKind||mapKind==='none') return;
   RF.gen=(RF.gen||0)+1;   /* ★[v110.124] 그리기 번호 — 이번에 읽은 '받은 길' 칸을 가려내는 데 쓴다 */
+  try{ LANE_W=laneWt(); }catch(e){ LANE_W=0; }   /* ★[v110.126] 지금 배율에서 두 줄이 도로 폭 안에 들어가는 선 굵기 */
   routeObjs.forEach(function(o){ try{ mapKind==='kakao'?o.setMap(null):lmap.removeLayer(o); }catch(e){} }); routeObjs=[];
   arwClear(); ARW.src=[];   /* ★[v110.125] 진행 방향 화살도 함께 지운다 */
   var RR=routeRows(TELE);
@@ -4276,7 +4369,7 @@ function drawRoute(){
     if(!SNAP.on) RF.holes.forEach(function(h){ if(!tuns.some(function(t){ return _m(t.pos,h.pos)<40; })) tuns.push(h); }); }   /* ★[v110.112] 도로 맞춤이 비워 둔 끊긴 곳 · 추측항법 선 앞뒤의 빈 곳 */
   var imps=MAPOPT.ev?EVTS.filter(function(e){return e.event==='impact'&&e.lat!=null&&e.kind!=='drive';}):[];
   var refs=MAPOPT.ev?EVTS.filter(function(e){return e.event==='refuel'&&e.lat!=null&&e.lng!=null;}):[];   /* ★[v110.103] 주유가 감지된 자리 */
-  var stops=[]; if(!ROUTE_RAW&&MAPOPT.ev){ try{ stops=stopList(RR); }catch(e){ stops=[]; } }   /* ★[v110.103] 90초 넘게 선 자리 */
+  var stops=[]; if(!ROUTE_RAW&&MAPOPT.ev){ try{ stops=stopList(RR,TELE,{today:(!selDate||selDate===todayStr()),evs:EVTS,cut:cut}); }catch(e){ stops=[]; try{ console.warn('[관제] stopList',e); }catch(x){} }   /* ★[v110.126] 그날 기록 전체를 함께 넘겨 긴 주차도 한 번으로 잇는다 */ }   /* ★[v110.103] 90초 넘게 선 자리 */
   var ovs=MAPOPT.ev?EVTS.filter(function(e){return e.event==='overspeed'&&e.lat!=null&&e.lng!=null;}):[];   /* ★[v110.42] 과속이 난 자리 · '사건' 단추로 켜고 끈다 */   /* ★[v110.40] 급가속·급제동·급회전은 노면 충격이 아니므로 지도에 찍지 않는다(목록에는 남는다) */
   if(!ROUTE_RAW&&!SNAP.on){ try{ if(RF.on) res.stat.chk=rfCheck(); else { res.stat.chk=gpsCheck(parts,res.segs); if(res.stat.chk.bad){ console.warn('[관제] 기록에 없는 점이 그려졌습니다',res.stat.chk); } } }catch(e){} }   /* ★[v110.110] · ★[v110.112] 도로 맞춤이면 맞춘 비율 · 가장 멀리 옮긴 거리 */
   routeNote();
@@ -4308,9 +4401,10 @@ function drawRoute(){
     var dotTag=function(txt,bg){ return '<div style="position:relative;width:10px;height:10px;pointer-events:none"><span style="position:absolute;left:0;top:0;width:10px;height:10px;box-sizing:border-box;border-radius:50%;background:'+bg+';border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)"></span>'
       +'<span style="position:absolute;left:14px;top:-4px;background:rgba(255,255,255,.94);color:#3a3f47;font-size:10px;line-height:15px;font-weight:600;padding:0 5px;border-radius:4px;border:1px solid rgba(0,0,0,.14);white-space:nowrap">'+txt+'</span></div>'; };
     var drawn=[]; parts.forEach(function(pt,pi){ if(!pt.raw&&OL[pi]) drawn.push(OL[pi]); });
-    stops.forEach(function(d){ if(s0&&_m(d.pos,s0)<25) return;
+    stops.forEach(function(d){ if((s0&&d.first!==false&&_m(d.pos,s0)<25)||(stay&&_m(d.pos,stay)<STOP_R)) return;   /* ★[v110.126] '출발' 과 겹쳐 빼는 것은 그날 첫 기록부터 서 있던 자리만 — 나갔다 같은 자리로 돌아와 선 것은 표시한다 */
+     
       var nl=nearLine(drawn,d.pos); if(nl&&nl.d>12){ var cl=new kakao.maps.Polyline({path:[new kakao.maps.LatLng(nl.pt[0],nl.pt[1]),new kakao.maps.LatLng(d.pos[0],d.pos[1])],strokeWeight:2,strokeColor:'#5a6270',strokeOpacity:0.7,strokeStyle:'dot'}); cl.setMap(kmap); routeObjs.push(cl); }
-      add(d.pos,dotTag('정차 '+stopTxt(d)+' · '+hms(d.t0)+'~'+hms(d.t1),'#5a6270'),0.5); });
+      add(d.pos,dotTag(stopLab(d),'#5a6270'),0.5); });
     refs.forEach(function(e){ var a=num(e.fuelFrom), b=num(e.fuelTo); add([Number(e.lat),Number(e.lng)],dotTag('주유 감지'+((a!=null&&b!=null)?(' '+Math.round(a)+'% → '+Math.round(b)+'%'):''),'#3b8fd9'),0.5); });
   } else {
     var OL=SNAP.on?offParts(parts,SNAP_OFF):laneLines(parts);   /* ★[v110.103] 이어진 선은 한 줄로 옮긴다 — ★[v110.110] 도로 맞춤을 켠 경우에만(기본은 기록된 점 그대로, 옮기지 않는다) */
@@ -4326,9 +4420,10 @@ function drawRoute(){
     imps.forEach(function(e){ var minor=(impactMode(e)!=='park'&&e.shock!=null&&Number(e.shock)<2.5); routeObjs.push(L.circleMarker([Number(e.lat),Number(e.lng)],{radius:minor?3:4,color:'#ffffff',weight:1.5,fillColor:minor?'#e9a23b':'#e0705e',fillOpacity:1}).bindTooltip(((impactMode(e)!=='park'&&impKind(e))||'충격')+' '+(e.shock!=null?Number(e.shock).toFixed(1)+'g':'')).addTo(lmap)); });
     ovs.forEach(function(e){ routeObjs.push(L.circleMarker([Number(e.lat),Number(e.lng)],{radius:4,color:'#ffffff',weight:1.5,fillColor:'#e0a260',fillOpacity:1}).bindTooltip('과속 '+Math.round(Number(e.speed)||0)+'km/h').addTo(lmap)); });
     var drawnL=[]; parts.forEach(function(pt,pi){ if(!pt.raw&&OL[pi]) drawnL.push(OL[pi]); });   /* ★[v110.103] 정차 · 주유 표시 */
-    stops.forEach(function(d){ if(s0&&_m(d.pos,s0)<25) return;
+    stops.forEach(function(d){ if((s0&&d.first!==false&&_m(d.pos,s0)<25)||(stay&&_m(d.pos,stay)<STOP_R)) return;   /* ★[v110.126] '출발' 과 겹쳐 빼는 것은 그날 첫 기록부터 서 있던 자리만 — 나갔다 같은 자리로 돌아와 선 것은 표시한다 */
+     
       var nl=nearLine(drawnL,d.pos); if(nl&&nl.d>12) routeObjs.push(L.polyline([nl.pt,d.pos],{color:'#5a6270',weight:2,opacity:0.7,dashArray:'2 5'}).addTo(lmap));
-      routeObjs.push(L.circleMarker(d.pos,{radius:5,color:'#ffffff',weight:2,fillColor:'#5a6270',fillOpacity:1}).bindTooltip('정차 '+stopTxt(d)+' · '+hms(d.t0)+'~'+hms(d.t1),{permanent:true,direction:'right'}).addTo(lmap)); });
+      routeObjs.push(L.circleMarker(d.pos,{radius:5,color:'#ffffff',weight:2,fillColor:'#5a6270',fillOpacity:1}).bindTooltip(stopLab(d),{permanent:true,direction:'right'}).addTo(lmap)); });
     refs.forEach(function(e){ var a=num(e.fuelFrom), b=num(e.fuelTo); routeObjs.push(L.circleMarker([Number(e.lat),Number(e.lng)],{radius:5,color:'#ffffff',weight:2,fillColor:'#3b8fd9',fillOpacity:1}).bindTooltip('주유 감지'+((a!=null&&b!=null)?(' '+Math.round(a)+'% → '+Math.round(b)+'%'):''),{permanent:true,direction:'right'}).addTo(lmap)); });
   }
 }
