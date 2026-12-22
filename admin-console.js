@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.1';
+  var VER = '1.2.2';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1620,18 +1620,12 @@
     if (c.rent) { box.appendChild(el('div', { cls: 'fnote', text: '대여 중인 차의 위치는 고객의 위치라서 현장 화면에는 보이지 않습니다. 필요하면 관제에 물어보세요.' })); return box; }
     if (c.lat == null || c.lng == null) { box.appendChild(el('div', { cls: 'fnote', text: '위치 기록이 없습니다.' })); return box; }
     X.mapBox = el('div', { cls: 'fsmap', id: 'fsMap' });
-    X.mapA = el('a', { cls: 'btn', id: 'fMap', target: '_blank', rel: 'noopener noreferrer' }, icon('map'), '카카오맵에서 보기');
-    X.routeA = el('a', { cls: 'btn', id: 'fRoute', target: '_blank', rel: 'noopener noreferrer' }, icon('route'), '길찾기');
     X.mapNote = el('div', { cls: 'fnote' });
-    add(box, [X.mapBox, el('div', { cls: 'fact' }, X.mapA, X.routeA), X.mapNote]);
+    add(box, [X.mapBox, X.mapNote]);
     return box;
   }
   function mapAreaUpdate(c) {
     var X = FD.sheet; if (!X || !X.mapBox || c.rent || c.lat == null || c.lng == null) return;
-    var nm = encodeURIComponent(String((c.name || '차량') + (c.plate ? ' ' + c.plate : '')).replace(/[,\/]/g, ' '));
-    var ll = Number(c.lat).toFixed(6) + ',' + Number(c.lng).toFixed(6);
-    X.mapA.setAttribute('href', 'https://map.kakao.com/link/map/' + nm + ',' + ll);
-    X.routeA.setAttribute('href', 'https://map.kakao.com/link/to/' + nm + ',' + ll);
     X.mapNote.textContent = (c.inPark && c.floor != null) ? '주차장 ' + floorKo(c.floor) + ' — 지하에서는 지도의 점이 입구 쪽에 보일 수 있습니다. 주차장 안 자리는 아래 원기둥을 보세요.' : (!c.live ? '위성 신호가 약해 마지막으로 잡힌 위치입니다.' : '');
     fsMapSet(c);
   }
@@ -1870,7 +1864,7 @@
   function fsMapSet(c) {
     var X = FD.sheet; if (!X || !X.mapBox) return;
     if (!X.mm) {
-      var mm = X.mm = geoMap(X.mapBox, { lat: c.lat, lng: c.lng, level: 3, zoom: 17, fixed: true });   // 시트 안 작은 지도는 고정(손가락으로 시트를 내릴 때 지도가 끌리지 않게) — 크게 보려면 [카카오맵에서 보기]
+      var mm = X.mm = geoMap(X.mapBox, { lat: c.lat, lng: c.lng, level: 3, zoom: 17 });   // ★[v1.2.2] 손가락으로 옮기고 두 손가락으로 확대 · 1분 동안 안 만지면 차 자리로 돌아옴
       mm.when(function () { var cc = fieldCar(FD.open); if (cc && cc.lat != null && FD.sheet === X) fsMapSet(cc); });
       setTimeout(function () { if (FD.sheet !== X || X.mm !== mm || mm.dead) return; mm.relayout(); var cc = fieldCar(FD.open); if (cc && cc.lat != null) mm.center(cc.lat, cc.lng, 3); }, 320);   // 시트가 열리는 움직임이 끝난 뒤 크기 다시 맞춤
       return;
