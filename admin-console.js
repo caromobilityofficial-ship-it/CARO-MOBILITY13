@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.0';
+  var VER = '1.2.1';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1222,7 +1222,7 @@
      · 보는 것 : 차량 현황(현황판과 같은 자료 · 고객 이름 없음 · 대여 중인 차는 위치 숨김) · 정비/청소 이동 시작 · 끝 · 현장 사진
      · 서버는 태블릿 세션에서 이 기능들만 받는다(TAB_FNS) */
   var NO_FIELD = "이 계정에는 '현장' 역할이 없습니다 — 대표에게 [직원·역할]에서 '현장'을 켜 달라고 하세요.";
-  var FD = { v: null, sk: null, feed: null, at: 0, t: null, busy: false, err: '', filter: 'all', q: '', open: null, detail: null, kind: 'before', sheet: null, upBusy: false };
+  var FD = { v: null, sk: null, feed: null, at: 0, t: null, busy: false, err: '', filter: 'all', q: '', open: null, detail: null, kind: 'before', sheet: null, upBusy: false, pk: null };
   var FL = { prep: null, t: null };
   var FCLS = { ok: 'ok', bad: 'bad', warn: 'warn', use: 'info', gold: 'staff', idle: 'idle' };
   var PH_KIND = [['before', '청소 전'], ['after', '청소 후'], ['maint', '정비'], ['damage', '손상'], ['etc', '기타']];
@@ -1245,6 +1245,7 @@
     var old = $('#lock'); if (old) { if (S.locked) return; old.remove(); }
     if (!atBoot && !S.session) return;
     S.locked = true; fieldPause(); fieldSeen(false); clearTimeout(FL.t); FL.prep = null;
+    if (FD.sheet && FD.sheet.mm) FD.sheet.mm.destroy(); pkStop();
     Array.prototype.forEach.call(document.querySelectorAll('.modal,.fsheet,.flight,#pal'), function (n) { n.remove(); });
     FD.open = null; FD.detail = null; FD.sheet = null;
     var a = S.acct || {}, pk = !!a.passkey;
@@ -1423,10 +1424,16 @@
     if (!S.session || S.locked || !S.fieldOn || document.hidden) return;
     if (FD.busy) { FD.t = setTimeout(fieldPoll, 1500); return; }
     FD.busy = true;
-    var k = FD.open;
-    call('fieldBoard', k ? { car: k } : {}).then(function (r) {
+    var k = FD.open, rq = {};
+    if (k) { rq.car = k; rq.pkKey = (FD.pk && FD.pk.car === k) ? FD.pk.key : ''; }
+    call('fieldBoard', rq).then(function (r) {
       FD.err = ''; FD.feed = r; FD.at = Date.now();
-      if (k && FD.open === k) FD.detail = r.detail || null;
+      if (k && FD.open === k) {
+        FD.detail = r.detail || null;
+        var pk = r.detail && r.detail.pk;
+        if (pk) { if (!FD.pk || FD.pk.car !== k) FD.pk = { car: k, key: '', sess: [], live: null }; FD.pk.live = pk.live || null; if (pk.same) FD.pk.key = pk.key; else if (Array.isArray(pk.sess)) { FD.pk.sess = pk.sess; FD.pk.key = pk.key; } }
+        else if (r.detail && r.detail.rent) FD.pk = null;
+      }
     }, function (e) {
       FD.err = msgOf(e);
       if (/permission-denied|unauthenticated/.test(String((e && e.code) || ''))) return 'stop';
@@ -1441,7 +1448,8 @@
   function fieldPause() { clearTimeout(FD.t); }
   function fieldStop() {
     clearTimeout(FD.t); clearTimeout(FL.t); FL.prep = null;
-    S.fieldOn = false; FD.feed = null; FD.open = null; FD.detail = null; FD.sk = null; FD.sheet = null; FD.busy = false;
+    if (FD.sheet && FD.sheet.mm) FD.sheet.mm.destroy(); pkStop(); if (FM.m) { FM.m.destroy(); FM.m = null; FM.box = null; }
+    S.fieldOn = false; FD.feed = null; FD.open = null; FD.detail = null; FD.sk = null; FD.sheet = null; FD.busy = false; FD.pk = null;
     Array.prototype.forEach.call(document.querySelectorAll('.fsheet,.flight,#fpkModal'), function (n) { n.remove(); });
     document.body.classList.remove('field');
   }
@@ -1503,8 +1511,12 @@
     if (!FD.sk) {
       var q = el('input', { cls: 'inp fq', type: 'search', placeholder: '차 이름 · 번호판으로 찾기', value: FD.q, autocomplete: 'off', enterkeyhint: 'search', 'aria-label': '차 찾기' });
       q.addEventListener('input', function () { FD.q = q.value; fieldCars(); });
-      FD.sk = { kpi: el('div', { cls: 'fkpis' }), top: el('div', { cls: 'fcols' }), stamp: el('small', { cls: 'fstamp' }), grid: el('div', { cls: 'fgrid', id: 'fGrid' }), q: q };
-      clear(v).appendChild(el('div', { cls: 'fpad' }, FD.sk.kpi, FD.sk.top, el('div', { cls: 'ftool' }, q, FD.sk.stamp), FD.sk.grid));
+      FD.sk = { kpi: el('div', { cls: 'fkpis' }), map: el('div', { cls: 'fmap', id: 'fMapBox' }), mapN: el('small', { cls: 'fmapn' }), top: el('div', { cls: 'fcols' }), stamp: el('small', { cls: 'fstamp' }), grid: el('div', { cls: 'fgrid', id: 'fGrid' }), q: q };
+      clear(v).appendChild(el('div', { cls: 'fpad' }, FD.sk.kpi,
+        el('div', { cls: 'fbox fmapcard' }, el('div', { cls: 'fhd' }, icon('map'), el('b', { text: '지도' }), el('span', { cls: 'fmapsub', text: '대여 안 나간 차 · 점을 누르면 자세히' }), FD.sk.mapN,
+          el('button', { cls: 'btn sm fmaphome', type: 'button', text: '전체 보기', on: { click: fmHome } })), FD.sk.map),
+        FD.sk.top, el('div', { cls: 'ftool' }, q, FD.sk.stamp), FD.sk.grid));
+      fmAttach(FD.sk.map);
     }
     var f = FD.feed, sk = FD.sk;
     if (!f) {
@@ -1533,6 +1545,7 @@
     sk.stamp.textContent = (FD.err ? '갱신 실패 · ' + FD.err + ' · ' : '') + hm(FD.at) + ' 갱신 · 20초마다';
     sk.stamp.classList.toggle('bad', !!FD.err);
     fieldCars();
+    try { fmDraw(false); } catch (e) { try { console.error(e); } catch (x) {} }
   }
   function fieldCars() {
     var sk = FD.sk, f = FD.feed; if (!sk || !f) return;
@@ -1547,14 +1560,17 @@
   /* 차 한 대 — 상세 시트 */
   function fieldOpen(k) {
     if (!fieldCar(k)) return;
+    if (FD.sheet && FD.sheet.mm) FD.sheet.mm.destroy();
+    pkStop(); PKF.car = null; PKF.view = null;
+    if (!FD.pk || FD.pk.car !== k) FD.pk = null;
     FD.open = k; FD.detail = null;
     fieldSheet(); fieldPoll(); loadPhotos(k);
   }
-  function fieldClose() { FD.open = null; FD.detail = null; FD.sheet = null; var s = $('#fsheet'); if (s) s.remove(); }
+  function fieldClose() { if (FD.sheet && FD.sheet.mm) FD.sheet.mm.destroy(); pkStop(); FD.open = null; FD.detail = null; FD.sheet = null; var s = $('#fsheet'); if (s) s.remove(); try { fmDraw(false); } catch (e) {} }
   function fieldSheet() {
     var c = fieldCar(FD.open); if (!c) return;
     var old = $('#fsheet'); if (old) old.remove();
-    var X = FD.sheet = { hd: el('div', { cls: 'fshd' }), info: el('div', { cls: 'fsec' }), map: el('div'), staff: el('div'), today: el('div', { cls: 'fsec' }), photos: el('div', { cls: 'fphs', id: 'fPh' }), up: el('div', { cls: 'fup' }), staffKey: null, mapKey: null };
+    var X = FD.sheet = { hd: el('div', { cls: 'fshd' }), info: el('div', { cls: 'fsec' }), map: el('div'), pk: el('div', { cls: 'fsec fpk hide', id: 'fPk' }), staff: el('div'), today: el('div', { cls: 'fsec' }), photos: el('div', { cls: 'fphs', id: 'fPh' }), up: el('div', { cls: 'fup' }), staffKey: null, mapKey: null };
     var note = el('input', { cls: 'inp', id: 'fNote', type: 'text', maxlength: '120', placeholder: '메모 (선택) — 예: 뒷좌석 얼룩, 앞 범퍼 긁힘' });
     var kinds = el('div', { cls: 'fkind', role: 'radiogroup', 'aria-label': '사진 종류' });
     PH_KIND.forEach(function (p) {
@@ -1570,7 +1586,7 @@
     alb.addEventListener('click', function () { fin.click(); });
     var sh = el('div', { cls: 'fsheet', id: 'fsheet' }, el('div', { cls: 'fsback', on: { click: fieldClose } }),
       el('section', { cls: 'fsbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': (c.name || '차량') + ' 상세' }, X.hd,
-        el('div', { cls: 'fsb' }, X.info, X.map, X.staff, X.today,
+        el('div', { cls: 'fsb' }, X.info, X.map, X.pk, X.staff, X.today,
           el('div', { cls: 'fsec' }, el('h4', null, icon('camera'), '현장 사진'), kinds, note, el('div', { cls: 'fact', style: 'margin-top:10px' }, cam, alb), X.up, X.photos, fin, fin2))));
     document.body.appendChild(sh);
     fieldSheetUpdate();
@@ -1591,24 +1607,33 @@
     clear(X.info);
     add(X.info, [el('h4', null, icon('car'), '차량 상태'), el('div', { cls: 'finfo' }, cells.map(function (x) { return el('div', null, el('small', { text: x[0] }), el('b', { text: x[1] })); }))]);
     if (c.immob) X.info.appendChild(el('div', { cls: 'fnote res-bad', text: '시동 차단이 걸려 있습니다 — 풀기는 관제(PC)에서만 할 수 있습니다.' }));
-    var mk = [c.rent ? 1 : 0, c.lat, c.lng, c.inPark ? c.floor : '', c.live ? 1 : 0].join(',');
-    if (mk !== X.mapKey) { X.mapKey = mk; clear(X.map).appendChild(mapArea(c)); }
+    var mk = [c.rent ? 1 : 0, c.lat != null && c.lng != null ? 1 : 0].join(',');
+    if (mk !== X.mapKey) { X.mapKey = mk; if (X.mm) { X.mm.destroy(); X.mm = null; X.mmPin = null; } X.mapBox = null; clear(X.map).appendChild(mapArea(c)); }
+    mapAreaUpdate(c);
+    pkSection(X.pk, c);
     var sk = [c.staff || '', c.rent ? 1 : 0, c.sub || ''].join(',');
     if (sk !== X.staffKey) { X.staffKey = sk; clear(X.staff).appendChild(staffArea(c)); }
     todayArea(X.today, c);
   }
   function mapArea(c) {
-    var box = el('div', { cls: 'fsec' }, el('h4', null, icon('map'), '위치'));
+    var X = FD.sheet, box = el('div', { cls: 'fsec' }, el('h4', null, icon('map'), '위치'));
     if (c.rent) { box.appendChild(el('div', { cls: 'fnote', text: '대여 중인 차의 위치는 고객의 위치라서 현장 화면에는 보이지 않습니다. 필요하면 관제에 물어보세요.' })); return box; }
     if (c.lat == null || c.lng == null) { box.appendChild(el('div', { cls: 'fnote', text: '위치 기록이 없습니다.' })); return box; }
+    X.mapBox = el('div', { cls: 'fsmap', id: 'fsMap' });
+    X.mapA = el('a', { cls: 'btn', id: 'fMap', target: '_blank', rel: 'noopener noreferrer' }, icon('map'), '카카오맵에서 보기');
+    X.routeA = el('a', { cls: 'btn', id: 'fRoute', target: '_blank', rel: 'noopener noreferrer' }, icon('route'), '길찾기');
+    X.mapNote = el('div', { cls: 'fnote' });
+    add(box, [X.mapBox, el('div', { cls: 'fact' }, X.mapA, X.routeA), X.mapNote]);
+    return box;
+  }
+  function mapAreaUpdate(c) {
+    var X = FD.sheet; if (!X || !X.mapBox || c.rent || c.lat == null || c.lng == null) return;
     var nm = encodeURIComponent(String((c.name || '차량') + (c.plate ? ' ' + c.plate : '')).replace(/[,\/]/g, ' '));
     var ll = Number(c.lat).toFixed(6) + ',' + Number(c.lng).toFixed(6);
-    box.appendChild(el('div', { cls: 'fact' },
-      el('a', { cls: 'btn', id: 'fMap', href: 'https://map.kakao.com/link/map/' + nm + ',' + ll, target: '_blank', rel: 'noopener noreferrer' }, icon('map'), '카카오맵에서 보기'),
-      el('a', { cls: 'btn', id: 'fRoute', href: 'https://map.kakao.com/link/to/' + nm + ',' + ll, target: '_blank', rel: 'noopener noreferrer' }, icon('route'), '길찾기')));
-    if (c.inPark && c.floor != null) box.appendChild(el('div', { cls: 'fnote', text: '주차장 ' + floorKo(c.floor) + ' — 지하에서는 지도 위치가 입구 쪽으로 보일 수 있습니다.' }));
-    else if (!c.live) box.appendChild(el('div', { cls: 'fnote', text: '위성 신호가 약해 마지막으로 잡힌 위치입니다.' }));
-    return box;
+    X.mapA.setAttribute('href', 'https://map.kakao.com/link/map/' + nm + ',' + ll);
+    X.routeA.setAttribute('href', 'https://map.kakao.com/link/to/' + nm + ',' + ll);
+    X.mapNote.textContent = (c.inPark && c.floor != null) ? '주차장 ' + floorKo(c.floor) + ' — 지하에서는 지도의 점이 입구 쪽에 보일 수 있습니다. 주차장 안 자리는 아래 원기둥을 보세요.' : (!c.live ? '위성 신호가 약해 마지막으로 잡힌 위치입니다.' : '');
+    fsMapSet(c);
   }
   function staffArea(c) {
     var box = el('div', { cls: 'fsec' }, el('h4', null, icon('wrench'), '정비 · 청소 이동'));
@@ -1727,6 +1752,346 @@
     if ($('#fsheet')) fieldClose();
   });
 
+  /* ═════════════ 현장 화면 : 지도 · 주차장 원기둥 ═════════════
+     · 지도 : 카카오 지도(못 열면 일반 지도). 서버가 대여 중인 차의 좌표를 보내지 않으므로 대여 안 나간 차만 점으로 나온다
+     · 원기둥 : 관제 화면과 같은 값(기기가 잰 입구 기준 동 · 북 · 높이)으로 주차장 안 위치와 층을 그린다 */
+  var KAK = { st: 0, q: [] };
+  function kakaoWhen(cb) {
+    if (window.kakao && kakao.maps && typeof kakao.maps.Map === 'function') { cb(true); return; }
+    if (KAK.st === -1) { cb(false); return; }
+    KAK.q.push(cb);
+    if (KAK.st === 1) return;
+    KAK.st = 1; var t0 = Date.now();
+    function done(ok) { KAK.st = ok ? 2 : -1; var q = KAK.q; KAK.q = []; q.forEach(function (f) { try { f(ok); } catch (e) { try { console.error(e); } catch (x) {} } }); }
+    (function wait() {
+      if (window.kakao && kakao.maps && typeof kakao.maps.load === 'function') { try { kakao.maps.load(function () { done(true); }); } catch (e) { done(false); } return; }
+      if (window.__kakaoSdkErr || Date.now() - t0 > 8000) { done(false); return; }
+      setTimeout(wait, 200);
+    })();
+  }
+  /* 지도 하나 (목록 위 큰 지도 · 상세의 작은 지도) */
+  function geoMap(box, opt) {
+    opt = opt || {};
+    var M = { box: box, kind: null, k: null, l: null, userAt: 0, dead: false, ready: [] };
+    var touch = function () { M.userAt = Date.now(); };
+    ['wheel', 'touchmove', 'dblclick', 'pointerdown'].forEach(function (n) { box.addEventListener(n, touch, { passive: true, capture: true }); });
+    function fire() { var q = M.ready; M.ready = []; q.forEach(function (f) { try { f(); } catch (e) { try { console.error(e); } catch (x) {} } }); }
+    function mkLeaf() {
+      if (M.dead || M.kind) return;
+      if (typeof L === 'undefined' || !L.map) { M.kind = 'none'; box.appendChild(el('div', { cls: 'fmapmsg', text: '지도를 불러오지 못했습니다 — 인터넷 연결을 확인하세요.' })); return; }
+      var st = !!opt.fixed;
+      M.l = L.map(box, { zoomControl: false, attributionControl: true, dragging: !st, touchZoom: !st, scrollWheelZoom: !st, doubleClickZoom: !st, boxZoom: false, keyboard: false }).setView([opt.lat || 37.4563, opt.lng || 126.7052], opt.zoom || 12);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(M.l);
+      M.kind = 'leaflet'; fire();
+    }
+    kakaoWhen(function (ok) {
+      if (M.dead || M.kind) return;
+      if (!ok) { mkLeaf(); return; }
+      try { M.k = new kakao.maps.Map(box, { center: new kakao.maps.LatLng(opt.lat || 37.4563, opt.lng || 126.7052), level: opt.level || 7 }); if (opt.fixed) { try { M.k.setDraggable(false); M.k.setZoomable(false); } catch (e) {} } M.kind = 'kakao'; fire(); }
+      catch (e) { mkLeaf(); }
+    });
+    M.when = function (f) { if (M.kind && M.kind !== 'none') f(); else if (!M.kind) M.ready.push(f); };
+    M.add = function (lat, lng, node, z) {
+      if (M.kind === 'kakao') { var o = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(lat, lng), content: node, xAnchor: 0, yAnchor: 0, zIndex: z || 1, clickable: true }); o.setMap(M.k); return o; }
+      if (M.kind === 'leaflet') return L.marker([lat, lng], { icon: L.divIcon({ className: 'fpinw', html: node, iconSize: [0, 0], iconAnchor: [0, 0] }), keyboard: false, zIndexOffset: (z || 1) * 100 }).addTo(M.l);
+      return null;
+    };
+    M.move = function (o, lat, lng) { try { if (M.kind === 'kakao') o.setPosition(new kakao.maps.LatLng(lat, lng)); else if (M.kind === 'leaflet') o.setLatLng([lat, lng]); } catch (e) {} };
+    M.set = function (o, node, z) { try { if (M.kind === 'kakao') { o.setContent(node); o.setZIndex(z || 1); } else if (M.kind === 'leaflet') { o.setIcon(L.divIcon({ className: 'fpinw', html: node, iconSize: [0, 0], iconAnchor: [0, 0] })); o.setZIndexOffset((z || 1) * 100); } } catch (e) {} };
+    M.rm = function (o) { try { if (M.kind === 'kakao') o.setMap(null); else if (M.kind === 'leaflet') M.l.removeLayer(o); } catch (e) {} };
+    M.ring = function (lat, lng, r) {
+      try {
+        if (M.kind === 'kakao') { var c = new kakao.maps.Circle({ center: new kakao.maps.LatLng(lat, lng), radius: r, strokeWeight: 2, strokeColor: '#6b7280', strokeOpacity: 0.8, strokeStyle: 'dash', fillColor: '#6b7280', fillOpacity: 0.10 }); c.setMap(M.k); return c; }
+        if (M.kind === 'leaflet') return L.circle([lat, lng], { radius: r, color: '#6b7280', weight: 2, dashArray: '6 6', fillColor: '#6b7280', fillOpacity: 0.10, interactive: false }).addTo(M.l);
+      } catch (e) {}
+      return null;
+    };
+    M.fit = function (pts) {
+      if (!pts.length) return;
+      try {
+        if (M.kind === 'kakao') {
+          if (pts.length === 1) { M.k.setLevel(4); M.k.setCenter(new kakao.maps.LatLng(pts[0][0], pts[0][1])); return; }
+          var b = new kakao.maps.LatLngBounds(); pts.forEach(function (p) { b.extend(new kakao.maps.LatLng(p[0], p[1])); });
+          M.k.setBounds(b, 56, 48, 40, 48); if (M.k.getLevel() < 3) M.k.setLevel(3);
+        } else if (M.kind === 'leaflet') {
+          if (pts.length === 1) { M.l.setView(pts[0], 16, { animate: false }); return; }
+          M.l.fitBounds(pts, { padding: [48, 48], animate: false, maxZoom: 17 });
+        }
+      } catch (e) {}
+    };
+    M.center = function (lat, lng, level) { try { if (M.kind === 'kakao') { M.k.setLevel(level || 3); M.k.setCenter(new kakao.maps.LatLng(lat, lng)); } else if (M.kind === 'leaflet') M.l.setView([lat, lng], 20 - (level || 3), { animate: false }); } catch (e) {} };
+    M.relayout = function () { try { if (M.kind === 'kakao') M.k.relayout(); else if (M.kind === 'leaflet') M.l.invalidateSize(); } catch (e) {} };
+    M.destroy = function () { M.dead = true; M.ready = []; try { if (M.kind === 'leaflet') M.l.remove(); } catch (e) {} };
+    return M;
+  }
+  function floorShort(fl) { if (fl == null || !isFinite(fl)) return ''; var f = Math.round(fl * 2) / 2; return f >= 1 ? f + 'F' : 'B' + (1 - f); }
+  function fieldPin(c, cur) {
+    var fl = (c.inPark && c.floor != null) ? floorShort(c.floor) : '';
+    var tag = c.staff ? (c.staff === 'clean' ? '청소' : '정비') : (c.st === 'drive' ? (c.spd || 0) + 'km/h' : (c.st === 'off' ? '끊김' : ''));
+    var b = el('button', { cls: 'fpin c-' + carTone(c) + (cur ? ' cur' : ''), type: 'button', 'data-k': c.k, title: (c.name || '') + (c.plate ? ' ' + c.plate : '') },
+      el('i', { cls: 'fdot' }), el('span', { cls: 'fpl' }, el('b', { text: c.name || '차량' }), fl ? el('em', { text: fl }) : null, tag ? el('small', { text: tag }) : null));
+    b.addEventListener('click', function (e) { e.stopPropagation(); fieldOpen(c.k); });
+    return { node: b, sig: [c.name, carTone(c), fl, tag, cur ? 1 : 0].join('|') };
+  }
+  /* 목록 위 큰 지도 */
+  var FM = { m: null, box: null, objs: {}, rings: [], ringSig: '', sig: '', fitAt: 0 };
+  function fmAttach(box) {
+    if (FM.box === box && FM.m) return;
+    if (FM.m) FM.m.destroy();
+    FM.box = box; FM.objs = {}; FM.rings = []; FM.ringSig = ''; FM.sig = ''; FM.fitAt = 0;
+    FM.m = geoMap(box, { level: 7 });
+    FM.m.when(function () { fmDraw(true); });
+  }
+  function fmCars() { return ((FD.feed && FD.feed.cars) || []).filter(function (c) { return !c.rent && typeof c.lat === 'number' && typeof c.lng === 'number' && fieldIn(c, FD.filter); }); }
+  function fmDraw(force) {
+    var M = FM.m; if (!M || !M.kind || M.kind === 'none' || !FD.feed) return;
+    var cars = fmCars(), st = FD.feed.stations || [], seen = {};
+    var rs = st.map(function (s) { return [s.lat, s.lng, s.r].join(':'); }).join('|');
+    if (rs !== FM.ringSig) { FM.rings.forEach(M.rm); FM.rings = []; FM.ringSig = rs; st.forEach(function (s) { if (typeof s.lat === 'number' && typeof s.lng === 'number') { var r = M.ring(s.lat, s.lng, s.r || 120); if (r) FM.rings.push(r); } }); }
+    cars.forEach(function (c) {
+      var p = fieldPin(c, FD.open === c.k), z = FD.open === c.k ? 9 : (c.need > 0 ? 5 : 2), o = FM.objs[c.k]; seen[c.k] = 1;
+      if (!o) { var ov = M.add(c.lat, c.lng, p.node, z); if (ov) FM.objs[c.k] = { o: ov, sig: p.sig, lat: c.lat, lng: c.lng }; return; }
+      if (o.sig !== p.sig) { o.sig = p.sig; M.set(o.o, p.node, z); }
+      if (o.lat !== c.lat || o.lng !== c.lng) { o.lat = c.lat; o.lng = c.lng; M.move(o.o, c.lat, c.lng); }
+    });
+    Object.keys(FM.objs).forEach(function (k) { if (!seen[k]) { M.rm(FM.objs[k].o); delete FM.objs[k]; } });
+    var sig = cars.map(function (c) { return c.k; }).join(',') + '|' + FD.filter;
+    if (force || (sig !== FM.sig && Date.now() - M.userAt > 60000)) {
+      FM.sig = sig; FM.fitAt = Date.now();
+      var pts = cars.map(function (c) { return [c.lat, c.lng]; });
+      if (!pts.length) st.forEach(function (s) { if (typeof s.lat === 'number') pts.push([s.lat, s.lng]); });
+      M.fit(pts);
+    }
+    var n = FD.sk && FD.sk.mapN; if (n) n.textContent = cars.length ? '지도에 ' + cars.length + '대' : '지도에 표시할 차가 없습니다';
+  }
+  function fmHome() { if (!FM.m) return; FM.m.userAt = 0; fmDraw(true); }
+
+  /* 상세 시트의 작은 지도 */
+  function fsMapSet(c) {
+    var X = FD.sheet; if (!X || !X.mapBox) return;
+    if (!X.mm) {
+      var mm = X.mm = geoMap(X.mapBox, { lat: c.lat, lng: c.lng, level: 3, zoom: 17, fixed: true });   // 시트 안 작은 지도는 고정(손가락으로 시트를 내릴 때 지도가 끌리지 않게) — 크게 보려면 [카카오맵에서 보기]
+      mm.when(function () { var cc = fieldCar(FD.open); if (cc && cc.lat != null && FD.sheet === X) fsMapSet(cc); });
+      setTimeout(function () { if (FD.sheet !== X || X.mm !== mm || mm.dead) return; mm.relayout(); var cc = fieldCar(FD.open); if (cc && cc.lat != null) mm.center(cc.lat, cc.lng, 3); }, 320);   // 시트가 열리는 움직임이 끝난 뒤 크기 다시 맞춤
+      return;
+    }
+    var M = X.mm; if (!M.kind || M.kind === 'none' || c.lat == null || c.lng == null) return;
+    var p = fieldPin(c, true);
+    if (!X.mmPin) { X.mmPin = M.add(c.lat, c.lng, p.node, 9); X.mmAt = [c.lat, c.lng]; X.mmSig = p.sig; M.center(c.lat, c.lng, 3); return; }
+    if (X.mmSig !== p.sig) { X.mmSig = p.sig; M.set(X.mmPin, p.node, 9); }
+    if (X.mmAt[0] !== c.lat || X.mmAt[1] !== c.lng) { X.mmAt = [c.lat, c.lng]; M.move(X.mmPin, c.lat, c.lng); if (Date.now() - M.userAt > 60000) M.center(c.lat, c.lng, 3); }
+  }
+
+  /* ── 주차장 원기둥 ── */
+  var PKF = { az: -32, z: 1, fx: 0, fy: 0, ptrs: {}, pinch: null, drag: null, hold: 0, raf: 0, last: 0, view: null, car: null };
+  function cssv(n, d) { try { var v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || d; } catch (e) { return d; } }
+  function rgbOf(c) {
+    var m = /^#([0-9a-f]{6})$/i.exec(c); if (m) { var n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    m = /^#([0-9a-f]{3})$/i.exec(c); if (m) { var s = m[1]; return [parseInt(s[0] + s[0], 16), parseInt(s[1] + s[1], 16), parseInt(s[2] + s[2], 16)]; }
+    m = /rgba?\(([^)]+)\)/.exec(c); if (m) { var a = m[1].split(',').map(function (x) { return parseFloat(x); }); return [a[0] || 0, a[1] || 0, a[2] || 0]; }
+    return [128, 128, 128];
+  }
+  /* 지금 보여 줄 기록 고르기 : 주차장 안이면 '지금', 아니면 오늘 마지막 주차장 */
+  function pkModel(c) {
+    var P = FD.pk && FD.pk.car === c.k ? FD.pk : null; if (!P) return null;
+    var S = P.sess || [], lv = P.live || null, online = c.st !== 'off' && c.st !== 'none';
+    var inside = !!(lv && online && (lv.ctx === 'park' || lv.ctx === 'cand'));
+    var liveIdx = -1;
+    if (inside && S.length) { var ls = S[S.length - 1]; if ((lv.psess != null && ls.sess === lv.psess) || Date.now() - ls.t1 < 300000) liveIdx = S.length - 1; }
+    var choices = []; for (var i = 0; i < S.length; i++) if (i !== liveIdx) choices.push(i); if (inside) choices.push('live');
+    if (!choices.length) return { none: true, inside: inside };
+    if (PKF.car !== c.k || choices.indexOf(PKF.view) < 0) { PKF.car = c.k; PKF.view = choices[choices.length - 1]; }
+    var v = PKF.view, m = { inside: inside, choices: choices, pos: choices.indexOf(v), floorH: (lv && lv.floorH >= 2 && lv.floorH <= 6) ? lv.floorH : 3.0 };
+    if (v === 'live') {
+      var o = liveIdx >= 0 ? S[liveIdx] : null, pts = o ? o.pts.slice() : [], lp = pts[pts.length - 1];
+      var cur = [(lv.relOk && lv.relE != null) ? lv.relE : (lp ? lp[0] : 0), (lv.relOk && lv.relN != null) ? lv.relN : (lp ? lp[1] : 0), lv.alt != null ? lv.alt : (lp ? lp[2] : 0), lv.heading != null ? lv.heading : (lp ? lp[3] : 0)];
+      if (!pts.length) pts = [cur];
+      var fm = Object.assign({}, (o && o.fm) || {}); if (lv.ctx === 'park' && lv.floor != null && lv.alt != null) fm[String(Math.round(lv.floor * 2) / 2)] = lv.alt;
+      Object.assign(m, { live: true, pts: pts, cur: cur, relOk: !!(lv.relOk || (o && o.relOk)), curF: lv.floor, fm: fm, fc: (o && o.fc) || {}, altErr: lv.altErr, lift: lv.lift, lv: lv, t0: o ? o.t0 : null });
+    } else {
+      var h = S[v], hp = h.pts[h.pts.length - 1];
+      Object.assign(m, { live: false, pts: h.pts, cur: hp, relOk: !!h.relOk, curF: h.floor, fm: h.fm || {}, fc: h.fc || {}, h: h });
+    }
+    return m;
+  }
+  function pkLabSel(anc, curF, cnt, yOf) {
+    var pr = function (a) { return (curF != null && Math.abs(curF - a.c) < 0.25) ? 1e9 : (a.c === 1 ? 1e8 : (cnt[String(a.c)] || 0)); };
+    var Lx = anc.map(function (a) { return { c: a.c, z: a.z, y: yOf(a.z), p: pr(a) }; }).sort(function (a, b) { return b.p - a.p; }), out = [];
+    Lx.forEach(function (a) { if (out.every(function (b) { return Math.abs(a.y - b.y) >= 13 && ((a.c > b.c) ? (a.y < b.y) : (a.y > b.y)); })) out.push(a); });
+    return out;
+  }
+  function pkPaint(cv, box, m) {
+    var W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    var FONT = "'Pretendard',-apple-system,'Malgun Gothic',system-ui,sans-serif";
+    var LINE = cssv('--line2', '#cfd3d9'), MUTED = cssv('--sub', '#555a63'), SUB = cssv('--mute', '#878c95'), CUR = cssv('--info', '#3b6fd6'), GRND = cssv('--ok', '#1f9d63'), TXT = cssv('--txt', '#23262b'), PAN = cssv('--panel', '#ffffff');
+    var CR = rgbOf(CUR), MR = rgbOf(SUB), TR = rgbOf(TXT);
+    function msg(t, t2) { g.fillStyle = MUTED; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 14px ' + FONT; g.fillText(t, W / 2, H / 2 - (t2 ? 10 : 0)); if (t2) { g.font = '400 12px ' + FONT; g.fillStyle = SUB; g.fillText(t2, W / 2, H / 2 + 14); } }
+    if (!m || m.none || !m.pts || !m.pts.length) { msg('주차장 안 기록이 없습니다', '차가 주차장에 들어가면 그려집니다'); return; }
+    var pts = m.pts, useRel = !!m.relOk, FH = m.floorH || 3.0, HR = 14;
+    function XY(p) { if (useRel) return [p[0], p[1]]; var r = p[3] * Math.PI / 180; return [HR * Math.sin(r), HR * Math.cos(r)]; }
+    var x0 = useRel ? 0 : -HR, x1 = useRel ? 0 : HR, y0 = useRel ? 0 : -HR, y1 = useRel ? 0 : HR, a0 = 0, a1 = 0;
+    pts.concat([m.cur]).forEach(function (p) { var q = XY(p); if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; if (p[2] < a0) a0 = p[2]; if (p[2] > a1) a1 = p[2]; });
+    var cx0 = (x0 + x1) / 2, cy0 = (y0 + y1) / 2, need = Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) / 2 * 1.12, R = 20;
+    [20, 30, 40, 60, 80, 120, 160, 240, 400].some(function (c) { R = c; return c >= need; });
+    var k0 = Math.floor(a0 / FH - 0.35), k1 = Math.ceil(a1 / FH + 0.35), need0 = k1 - k0, NF = need0;
+    [4, 6, 9, 12, 16, 24].some(function (n) { NF = n; return n >= need0; }); if (NF < need0) NF = need0;
+    if (a1 > 1) k1 = k0 + NF; else k0 = k1 - NF;
+    var zLo = k0 * FH, zHi = k1 * FH;
+    var padR = Math.round(Math.max(76, Math.min(108, W * 0.24))), padL = padR, padT = 44, padB = 14, ell = 0.36;
+    var cw = W - padL - padR, AH = H - padT - padB - 26, RXF = Math.max(34, Math.min(cw / 2 - 6, AH * 0.42)), s = RXF / R;
+    var ry = R * s * ell, BODY = Math.max(56, Math.min(AH - 2 * ry, 3.6 * RXF)), zs = BODY / (zHi - zLo);
+    var cxp = padL + cw / 2, base = padT + (AH - (BODY + 2 * ry)) / 2 + ry + BODY;
+    var az = PKF.az * Math.PI / 180, ca = Math.cos(az), sa = Math.sin(az);
+    function P(x, y, z) { var dx = x - cx0, dy = y - cy0, xr = dx * ca - dy * sa, yr = dx * sa + dy * ca; return { x: cxp + xr * s, y: base - (z - zLo) * zs - yr * s * ell, d: yr }; }
+    function ring(z, col, lw, fill) { var cy = base - (z - zLo) * zs;
+      if (fill) { g.fillStyle = fill; g.beginPath(); g.ellipse(cxp, cy, R * s, ry, 0, 0, Math.PI * 2); g.fill(); }
+      g.strokeStyle = col; g.lineWidth = lw;
+      g.setLineDash([3, 4]); g.beginPath(); g.ellipse(cxp, cy, R * s, ry, 0, Math.PI, Math.PI * 2); g.stroke();
+      g.setLineDash([]); g.beginPath(); g.ellipse(cxp, cy, R * s, ry, 0, 0, Math.PI); g.stroke(); return cy; }
+    var curF = (typeof m.curF === 'number') ? m.curF : null, cur = m.cur;
+    var ZM = PKF.z > 1.001; if (ZM) g.setTransform(dpr * PKF.z, 0, 0, dpr * PKF.z, dpr * PKF.fx * (1 - PKF.z), dpr * PKF.fy * (1 - PKF.z));
+    g.strokeStyle = LINE; g.lineWidth = 1; g.beginPath(); g.moveTo(cxp - R * s, base - (zHi - zLo) * zs); g.lineTo(cxp - R * s, base); g.moveTo(cxp + R * s, base - (zHi - zLo) * zs); g.lineTo(cxp + R * s, base); g.stroke();
+    var FMx = m.fm || {}, anc = Object.keys(FMx).map(function (k) { return { c: Number(k), z: FMx[k] }; }).filter(function (a) { return isFinite(a.c) && isFinite(a.z); });
+    anc = pkLabSel(anc, curF, m.fc || {}, function (z) { return base - (z - zLo) * zs; });
+    var curFill = 'rgba(' + CR.join(',') + ',.10)', grFill = 'rgba(' + rgbOf(GRND).join(',') + ',.06)';
+    anc.forEach(function (an) { var isC = (curF != null && Math.abs(curF - an.c) < 0.25);
+      var cya = ring(an.z, isC ? CUR : (an.c === 1 ? GRND : LINE), isC ? 1.8 : (an.c === 1 ? 1.4 : 1.1), isC ? curFill : (an.c === 1 ? grFill : null));
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = (isC ? '760 ' : '640 ') + '13px ' + FONT; g.fillStyle = isC ? CUR : (an.c === 1 ? GRND : MUTED);
+      g.fillText(floorKo(an.c) + (an.c === 1 ? ' · 입구' : ''), cxp + R * s + 10, cya - 1); });
+    for (var k = k0; k <= k1; k++) { var code = 1 + k, z = k * FH, isG = (k === 0), isCc = (curF != null && Math.round(curF) === code);
+      if (anc.length) { var near = anc.some(function (an) { return Math.abs(an.z - z) < FH * 0.45; }); if (!near) ring(z, LINE, 0.6, null); continue; }
+      var cy = ring(z, isCc ? CUR : (isG ? GRND : LINE), isCc ? 1.8 : (isG ? 1.4 : 1), isCc ? curFill : (isG ? grFill : null));
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = (isCc ? '760 ' : '640 ') + '13px ' + FONT; g.fillStyle = isCc ? CUR : (isG ? GRND : MUTED);
+      g.fillText(floorKo(code) + (isG ? ' · 입구' : ''), cxp + R * s + 10, cy - 1);
+      g.font = '400 10.5px ' + FONT; g.fillStyle = SUB; g.fillText((z >= 0 ? '+' : '') + z.toFixed(1) + ' m', cxp + R * s + 10, cy + 12); }
+    var zE = (FMx['1'] != null) ? FMx['1'] : 0;
+    if (useRel) { var pe = P(0, 0, zE); g.fillStyle = GRND; g.beginPath(); g.moveTo(pe.x, pe.y - 9); g.lineTo(pe.x + 6, pe.y + 3); g.lineTo(pe.x - 6, pe.y + 3); g.closePath(); g.fill();
+      g.font = '700 11px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = GRND; g.fillText('입구', pe.x, pe.y - 11); }
+    var n = pts.length, prev = null;
+    if (useRel && n) { var q0 = XY(pts[0]), pA = P(0, 0, 0), pB = P(q0[0], q0[1], pts[0][2]);
+      g.strokeStyle = 'rgba(' + rgbOf(GRND).join(',') + ',.55)'; g.lineWidth = 1.3; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(pA.x, pA.y); g.lineTo(pB.x, pB.y); g.stroke(); g.setLineDash([]); }
+    for (var i = 0; i < n; i++) { var q = XY(pts[i]), p = P(q[0], q[1], pts[i][2]);
+      if (prev) { var t = n > 1 ? i / (n - 1) : 1, far = p.d > 0 ? 0.55 : 1;
+        g.strokeStyle = 'rgba(' + Math.round(MR[0] + (CR[0] - MR[0]) * t) + ',' + Math.round(MR[1] + (CR[1] - MR[1]) * t) + ',' + Math.round(MR[2] + (CR[2] - MR[2]) * t) + ',' + ((0.35 + 0.6 * t) * far).toFixed(2) + ')';
+        g.lineWidth = 1.3 + 1.5 * t; g.lineCap = 'round'; g.beginPath(); g.moveTo(prev.x, prev.y); g.lineTo(p.x, p.y); g.stroke(); }
+      prev = p; }
+    for (var j = 0; j < n; j++) { if (n > 160 && j % Math.ceil(n / 160)) continue; var q2 = XY(pts[j]), p2 = P(q2[0], q2[1], pts[j][2]);
+      g.fillStyle = 'rgba(' + TR.join(',') + ',' + (0.2 + 0.45 * j / n).toFixed(2) + ')'; g.beginPath(); g.arc(p2.x, p2.y, 1.6, 0, Math.PI * 2); g.fill(); }
+    var qc = XY(cur), pc = P(qc[0], qc[1], cur[2]), col = m.live ? CUR : SUB;
+    var zf = (curF != null) ? (Math.round(curF) - 1) * FH : Math.round(cur[2] / FH) * FH, pf = P(qc[0], qc[1], zf);
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(pf.x, pf.y, 7, 7 * ell, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(' + rgbOf(col).join(',') + ',.55)'; g.setLineDash([2, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(pc.x, pc.y); g.lineTo(pf.x, pf.y); g.stroke(); g.setLineDash([]);
+    if (m.live && typeof m.altErr === 'number' && m.altErr > 0) { var eb = m.altErr * zs; g.strokeStyle = 'rgba(' + TR.join(',') + ',.7)'; g.lineWidth = 1.2; g.beginPath();
+      g.moveTo(pc.x + 13, pc.y - eb); g.lineTo(pc.x + 13, pc.y + eb); g.moveTo(pc.x + 9, pc.y - eb); g.lineTo(pc.x + 17, pc.y - eb); g.moveTo(pc.x + 9, pc.y + eb); g.lineTo(pc.x + 17, pc.y + eb); g.stroke(); }
+    g.shadowColor = col; g.shadowBlur = m.live ? 12 : 0; g.fillStyle = col; g.beginPath(); g.arc(pc.x, pc.y, 6.5, 0, Math.PI * 2); g.fill(); g.shadowBlur = 0;
+    g.strokeStyle = PAN; g.lineWidth = 1.6; g.beginPath(); g.arc(pc.x, pc.y, 6.5, 0, Math.PI * 2); g.stroke();
+    var hr = cur[3] * Math.PI / 180, hx = Math.sin(hr), hy = Math.cos(hr), ax = (hx * ca - hy * sa), ay = -(hx * sa + hy * ca) * ell, al = Math.sqrt(ax * ax + ay * ay) || 1;
+    g.strokeStyle = col; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(pc.x, pc.y); g.lineTo(pc.x + ax / al * 17, pc.y + ay / al * 17); g.stroke();
+    var cA = cur[2] - zE, lbT = (m.live ? floorKo(curF) : (m.h ? '세워 둔 자리' : '마지막 위치')) + '  ' + (cA >= 0 ? '+' : '') + cA.toFixed(1) + 'm' + ((m.live && typeof m.altErr === 'number') ? ' ±' + m.altErr.toFixed(1) : '');
+    g.font = '740 12.5px ' + FONT; var lbR = (pc.x > cxp), lbX = pc.x + (lbR ? -12 : 22), lbY = pc.y - 9, lbW = g.measureText(lbT).width;
+    if (lbY - 18 < padT - 14) lbY = pc.y + 26;
+    g.textAlign = lbR ? 'right' : 'left'; g.textBaseline = 'bottom';
+    g.fillStyle = 'rgba(' + rgbOf(PAN).join(',') + ',.88)'; g.fillRect((lbR ? lbX - lbW : lbX) - 4, lbY - 17, lbW + 8, 19);
+    g.fillStyle = col; g.fillText(lbT, lbX, lbY);
+    if (ZM) g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.textAlign = 'left'; g.textBaseline = 'top'; g.font = '520 11.5px ' + FONT; g.fillStyle = MUTED;
+    g.fillText(useRel ? ('입구 기준 실제 위치 · 원기둥 반지름 ' + R + ' m') : '위치 신호 없음 — 방위(회전)로 감아 표시', 12, 8);
+    var hint = (PKF.z > 1.001) ? ('확대 ' + PKF.z.toFixed(1) + '배 · 손을 떼면 원래대로') : '끌어서 돌리기 · 두 손가락으로 확대';
+    g.font = '400 10.5px ' + FONT; var hw = g.measureText(hint).width, bl = useRel ? Math.min(10 * s * PKF.z, W * 0.35) : 0; var tw = useRel ? g.measureText('10 m').width : 0;
+    var fw = (useRel ? bl + 6 + tw + 16 : 0) + hw, fx = Math.max(8, Math.min(W - 8 - fw, cxp - fw / 2)), fy = Math.min(H - 6, Math.round(base + ry + 24));
+    if (useRel) { g.strokeStyle = MUTED; g.lineWidth = 1.5; g.beginPath(); g.moveTo(fx, fy - 4); g.lineTo(fx + bl, fy - 4); g.moveTo(fx, fy - 8); g.lineTo(fx, fy); g.moveTo(fx + bl, fy - 8); g.lineTo(fx + bl, fy); g.stroke();
+      g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillStyle = MUTED; g.fillText('10 m', fx + bl + 6, fy + 2); }
+    g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillStyle = SUB; g.fillText(hint, fx + (useRel ? bl + 6 + tw + 16 : 0), fy + 2);
+    if (useRel) { var nx = Math.max(18, cxp - R * s - 22), ny = Math.max(padT + 16, base - BODY - ry + 4), vx = -sa, vy = -ca * ell, vl = Math.sqrt(vx * vx + vy * vy) || 1;
+      g.strokeStyle = SUB; g.lineWidth = 1.6; g.beginPath(); g.moveTo(nx - vx / vl * 10, ny - vy / vl * 10); g.lineTo(nx + vx / vl * 12, ny + vy / vl * 12); g.stroke();
+      g.font = '700 10.5px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = SUB; g.fillText('N', nx + vx / vl * 21, ny + vy / vl * 21); }
+  }
+  function pkInfo(m) {
+    var out = [];
+    if (m.live) {
+      var lv = m.lv || {}, zE = (m.fm && m.fm['1'] != null) ? m.fm['1'] : 0, a = (lv.alt != null) ? lv.alt - zE : null;
+      out.push(['층', floorKo(lv.floor) || '—', lv.ctx === 'park' && typeof lv.floorConf === 'number' ? '신뢰도 ' + lv.floorConf + '%' : (lv.ctx === 'cand' ? '주차장인지 확인 중' : (m.lift ? '승강기' : ''))]);
+      out.push(['입구 대비 높이', a != null ? (a >= 0 ? '+' : '') + a.toFixed(1) + ' m' : '—', typeof lv.altErr === 'number' ? '오차 ±' + lv.altErr.toFixed(1) + ' m' : '']);
+      out.push(['입구에서 위치', lv.relOk && lv.relE != null && lv.relN != null ? (lv.relE >= 0 ? '동 ' : '서 ') + Math.abs(lv.relE).toFixed(0) + ' · ' + (lv.relN >= 0 ? '북 ' : '남 ') + Math.abs(lv.relN).toFixed(0) + ' m' : '—', lv.relOk && lv.relE != null ? '직선 ' + Math.round(Math.sqrt(lv.relE * lv.relE + lv.relN * lv.relN)) + ' m' : '위치 신호 없음 (방위로 표시)']);
+      out.push(['주차장 안 이동', typeof lv.pathM === 'number' ? Math.round(lv.pathM) + ' m' : '—', typeof lv.turn === 'number' ? Math.round(lv.turn) + '° 돎' : '']);
+      out.push(['들어온 지', typeof lv.inSec === 'number' ? durTxt(lv.inSec * 1000) : '—', m.t0 ? hm(m.t0) + ' 들어옴' : '']);
+      out.push(['오르내림', typeof lv.vz === 'number' ? (Math.abs(lv.vz) < 0.05 ? '수평' : (lv.vz > 0 ? '올라가는 중' : '내려가는 중')) : '—', typeof lv.vz === 'number' ? Math.abs(lv.vz).toFixed(2) + ' m/s' : '']);
+    } else {
+      var h = m.h, lp = m.cur, zE2 = (m.fm && m.fm['1'] != null) ? m.fm['1'] : 0, pm = 0;
+      for (var i = 1; i < h.pts.length; i++) { var p0 = h.pts[i - 1], p1 = h.pts[i]; pm += Math.sqrt((p1[0] - p0[0]) * (p1[0] - p0[0]) + (p1[1] - p0[1]) * (p1[1] - p0[1])); }
+      out.push(['층', floorKo(h.floor) || '—', '가장 오래 머문 층']);
+      out.push(['입구 대비 높이', ((lp[2] - zE2) >= 0 ? '+' : '') + (lp[2] - zE2).toFixed(1) + ' m', '마지막 위치']);
+      out.push(['입구에서 위치', h.relOk ? (lp[0] >= 0 ? '동 ' : '서 ') + Math.abs(lp[0]).toFixed(0) + ' · ' + (lp[1] >= 0 ? '북 ' : '남 ') + Math.abs(lp[1]).toFixed(0) + ' m' : '—', h.relOk ? '직선 ' + Math.round(Math.sqrt(lp[0] * lp[0] + lp[1] * lp[1])) + ' m' : '위치 신호 없음']);
+      out.push(['주차장 안 이동', h.relOk ? Math.round(pm) + ' m' : '—', h.detail ? '1초 간격 기록' : '보고 간격 기록']);
+      out.push(['머문 시간', durTxt(h.t1 - h.t0), hm(h.t0) + ' ~ ' + hm(h.t1)]);
+    }
+    return out;
+  }
+  function pkSection(box, c) {
+    var X = FD.sheet; if (!X) return;
+    var m = pkModel(c);
+    if (c.rent || !m || m.none) { X.pkM = null; X.pkCv = null; clear(box); box.classList.add('hide'); pkStop(); return; }
+    box.classList.remove('hide');
+    if (!X.pkCv) {
+      X.pkChip = el('span', { cls: 'pill' }); X.pkNav = el('span', { cls: 'fpknav' });
+      X.pkCv = el('canvas', { cls: 'fpkc', 'aria-label': '주차장 원기둥' }); X.pkWrap = el('div', { cls: 'fpkwrap' }, X.pkCv); X.pkInfo = el('div', { cls: 'finfo fpkinfo' });
+      clear(box); add(box, [el('h4', null, icon('layers'), '주차장 원기둥', X.pkChip, X.pkNav), X.pkWrap, X.pkInfo]);
+      pkBind(X.pkWrap);
+    }
+    X.pkM = m;
+    X.pkChip.className = 'pill ' + (m.live ? 'info' : '');
+    X.pkChip.textContent = m.live ? (m.lv && m.lv.ctx === 'cand' ? '주차장인지 확인 중' : '지금 주차장 안') : (m.inside ? '앞서 다녀온 곳 · ' + hm(m.h.t0) : '오늘 다녀온 주차장 · ' + hm(m.h.t0));
+    clear(X.pkNav);
+    if (m.choices.length > 1) {
+      var go = function (d) { var np = m.pos + d; if (np < 0 || np >= m.choices.length) return; PKF.view = m.choices[np]; PKF.z = 1; pkSection(box, fieldCar(FD.open) || c); };
+      add(X.pkNav, [el('button', { cls: 'ib sm', type: 'button', title: '앞 기록', disabled: m.pos <= 0 ? 'disabled' : null, on: { click: function () { go(-1); } } }, '‹'),
+        el('small', { text: (m.pos + 1) + ' / ' + m.choices.length }),
+        el('button', { cls: 'ib sm', type: 'button', title: '다음 기록', disabled: m.pos >= m.choices.length - 1 ? 'disabled' : null, on: { click: function () { go(1); } } }, '›')]);
+    }
+    clear(X.pkInfo); pkInfo(m).forEach(function (x) { X.pkInfo.appendChild(el('div', null, el('small', { text: x[0] }), el('b', { text: x[1] }), x[2] ? el('span', { text: x[2] }) : null)); });
+    pkPaint(X.pkCv, X.pkWrap, m); pkRun();
+  }
+  function pkBind(b) {
+    var pos = function (e) { var r = b.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX }; };
+    var nP = function () { return Object.keys(PKF.ptrs).length; };
+    var two = function () { var k = Object.keys(PKF.ptrs); if (k.length < 2) return null; var a = PKF.ptrs[k[0]], c = PKF.ptrs[k[1]]; return { d: Math.max(1, Math.sqrt((a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y))), x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }; };
+    var draw = function () { var X = FD.sheet; if (X && X.pkM && X.pkCv) pkPaint(X.pkCv, X.pkWrap, X.pkM); };
+    b.addEventListener('pointerdown', function (e) { PKF.ptrs[e.pointerId] = pos(e); try { b.setPointerCapture(e.pointerId); } catch (x) {} PKF.hold = Infinity;
+      if (nP() === 1) { PKF.drag = { x: e.clientX, az: PKF.az }; PKF.pinch = null; }
+      else if (nP() === 2) { PKF.drag = null; var q = two(); PKF.pinch = { d0: q.d, z0: PKF.z }; if (PKF.z <= 1.001) { PKF.fx = q.x; PKF.fy = q.y; } } });
+    b.addEventListener('pointermove', function (e) { if (!PKF.ptrs[e.pointerId]) return; PKF.ptrs[e.pointerId] = pos(e);
+      if (PKF.pinch) { var q = two(); if (q) { var z = Math.max(1, Math.min(6, PKF.pinch.z0 * q.d / PKF.pinch.d0)); if (PKF.z <= 1.001 && z > 1.001) { PKF.fx = q.x; PKF.fy = q.y; } PKF.z = z; draw(); } return; }
+      if (PKF.drag) { PKF.az = PKF.drag.az + (e.clientX - PKF.drag.x) * 0.5 / Math.max(1, PKF.z); draw(); } });
+    var up = function (e) { if (!PKF.ptrs[e.pointerId]) return; delete PKF.ptrs[e.pointerId]; var n = nP();
+      if (n < 2) PKF.pinch = null;
+      if (n === 1) { var k = Object.keys(PKF.ptrs)[0]; PKF.drag = { x: PKF.ptrs[k].cx, az: PKF.az }; }
+      if (n === 0) { PKF.drag = null; PKF.hold = Date.now() + 1500; } };
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, up); });
+    b.addEventListener('wheel', function (e) { e.preventDefault(); var p = pos(e); var z = Math.max(1, Math.min(6, PKF.z * Math.exp(-e.deltaY * 0.0015))); if (PKF.z <= 1.001 && z > 1.001) { PKF.fx = p.x; PKF.fy = p.y; } PKF.z = z; PKF.hold = Date.now() + 1500; draw(); }, { passive: false });
+  }
+  /* 원기둥이 보일 때만 천천히 돌린다(초당 6도 · 약 20번 그림). 손을 떼면 확대는 원래대로 */
+  function pkRun() {
+    if (PKF.raf) return;
+    var step = function (ts) {
+      var X = FD.sheet;
+      if (!X || !X.pkM || !X.pkWrap || !X.pkWrap.isConnected || S.locked) { PKF.raf = 0; PKF.last = 0; return; }
+      PKF.raf = requestAnimationFrame(step);
+      if (document.hidden || !X.pkWrap.clientWidth) { PKF.last = 0; return; }
+      if (PKF.last && ts - PKF.last < 45) return;
+      var dt = PKF.last ? Math.min(0.2, (ts - PKF.last) / 1000) : 0; PKF.last = ts; if (!dt) return;
+      var now = Date.now(), touching = Object.keys(PKF.ptrs).length > 0, dirty = false;
+      if (!touching && PKF.z > 1.001 && now >= PKF.hold) { PKF.z = 1 + (PKF.z - 1) * Math.pow(0.002, dt); if (PKF.z < 1.004) PKF.z = 1; dirty = true; }
+      if (!touching && PKF.z <= 1.001 && now >= PKF.hold) { PKF.az += 6 * dt; if (PKF.az > 3600 || PKF.az < -3600) PKF.az = PKF.az % 360; dirty = true; }
+      if (dirty) { try { pkPaint(X.pkCv, X.pkWrap, X.pkM); } catch (e) {} }
+    };
+    if (window.requestAnimationFrame) PKF.raf = requestAnimationFrame(step);
+  }
+  function pkStop() { if (PKF.raf) { try { cancelAnimationFrame(PKF.raf); } catch (e) {} } PKF.raf = 0; PKF.last = 0; PKF.ptrs = {}; PKF.pinch = null; PKF.drag = null; PKF.z = 1; }
+  window.addEventListener('resize', function () { try { if (FM.m) FM.m.relayout(); var X = FD.sheet; if (X) { if (X.mm) X.mm.relayout(); if (X.pkM) pkPaint(X.pkCv, X.pkWrap, X.pkM); } } catch (e) {} });
+
   /* ───────── 자리 비움 잠금 ───────── */
   var _seenW = 0;
   function fieldSeen(set) { try { if (set === true) { localStorage.setItem(SEEN_KEY, String(Date.now())); _seenW = Date.now(); return 0; } if (set === false) { localStorage.removeItem(SEEN_KEY); _seenW = 0; return 0; } return Number(localStorage.getItem(SEEN_KEY) || 0); } catch (e) { return 0; } }
@@ -1805,6 +2170,6 @@
       gate('시작하지 못했습니다', null, el('div', null, el('div', { cls: 'err', text: msgOf(e) }), el('button', { cls: 'btn full', type: 'button', text: '다시 시도', on: { click: function () { location.reload(); } } })));
     });
   }
-  window.CaroConsole = { version: VER, go: go, state: S, renewNow: function () { renew(); }, lockNow: function () { softLock(); }, theme: themeSet, search: openSearch, field: FIELD ? FD : null, fieldPoll: FIELD ? fieldPoll : null };
+  window.CaroConsole = { version: VER, go: go, state: S, renewNow: function () { renew(); }, lockNow: function () { softLock(); }, theme: themeSet, search: openSearch, field: FIELD ? FD : null, fieldPoll: FIELD ? fieldPoll : null, fieldMap: FIELD ? FM : null };
   boot();
 })();
