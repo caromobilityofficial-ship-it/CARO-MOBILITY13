@@ -993,6 +993,8 @@
   window.addEventListener('resize', resizeChart);
   function chartColors(){
     var dark=document.documentElement.getAttribute('data-theme')==='dark';
+    /* ★[콘솔 v1.1.5] CARO 관리 프로그램 안에서는 금색 대신 스티커 색(흰 · 회색) */
+    if(dark&&document.documentElement.classList.contains('console')) return {line:'#e9ebee', base:'rgba(233,235,238,.30)', grid:'rgba(255,255,255,.045)', baseLbl:'rgba(233,235,238,.7)', lbl:'rgba(180,184,192,.6)', fill:'rgba(233,235,238,.12)', dot:'#ffffff', glow:'rgba(233,235,238,.45)', empty:'rgba(134,139,148,.6)'};
     return dark
       ? {line:'#dcc28f', base:'rgba(200,169,110,.30)', grid:'rgba(255,255,255,.045)', baseLbl:'rgba(200,169,110,.7)', lbl:'rgba(134,139,148,.55)', fill:'rgba(200,169,110,.15)', dot:'#f0dca6', glow:'rgba(200,169,110,.55)', empty:'rgba(134,139,148,.6)'}
       : {line:'#18191c', base:'rgba(24,25,28,.30)', grid:'rgba(24,25,28,.06)', baseLbl:'rgba(24,25,28,.55)', lbl:'rgba(122,130,141,.7)', fill:'rgba(24,25,28,.12)', dot:'#18191c', glow:'rgba(24,25,28,.22)', empty:'rgba(122,130,141,.7)'};

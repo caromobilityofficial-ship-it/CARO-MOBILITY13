@@ -1,0 +1,143 @@
+/* CARO 현장 (태블릿) — admin-console.css 위에 얹는다. 같은 색 · 글꼴(스티커 차콜/화이트 · Pretendard)
+   손가락으로 누르기 좋게 단추를 키우고, 옆 메뉴 없이 한 화면으로 쓴다. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body.field button,body.field a.btn{touch-action:manipulation}
+body.field .app{grid-template-columns:1fr}
+body.field .side{display:none}
+body.field .top{grid-column:1;gap:8px;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}
+body.field .main{grid-column:1}
+body.field #btnSearch,body.field #btnBell,body.field #btnFull{display:none!important}
+body.field .ib{width:44px;height:44px;border-radius:12px}
+body.field .ib .ico{width:20px;height:20px}
+body.field #btnPk.on{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+body.field .top .crumb{display:inline}
+@media (max-width:640px){body.field .who{padding:4px}body.field .who > div:last-child{display:none}body.field .top .crumb{display:none}}
+
+.fview{padding-bottom:env(safe-area-inset-bottom)}
+.fpad{padding:16px max(16px,env(safe-area-inset-left)) 32px;max-width:1320px;margin:0 auto}
+
+/* 요약 칸 (누르면 거르기) */
+.fkpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:12px}
+@media (max-width:820px){.fkpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.fkpi{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;min-height:70px;border-radius:14px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);text-align:left;transition:background .12s,border-color .12s}
+.fkpi b{font-size:24px;font-weight:780;line-height:1.05;letter-spacing:-.5px}
+.fkpi span{font-size:12.5px;color:var(--sub);font-weight:650}
+.fkpi.warn b{color:var(--warn)}
+.fkpi.on{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.fkpi.on span,.fkpi.on.warn b{color:inherit}
+.fkpi.on span{opacity:.82}
+
+/* 확인할 것 · 다음 일정 */
+.fcols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+@media (max-width:900px){.fcols{grid-template-columns:1fr}}
+.fbox{background:var(--panel);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 14px 6px;min-width:0}
+.fhd{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:14.5px}
+.fhd .ico{width:18px;height:18px;color:var(--sub)}
+.fhd .pill{margin-left:auto}
+.frow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:2px 10px;width:100%;min-height:54px;padding:9px 2px;border:0;border-top:1px solid var(--line);background:none;text-align:left;color:var(--txt)}
+.frow:first-of-type{border-top:0}
+.frow b{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frow small{color:var(--mute);font-size:12px;white-space:nowrap}
+.frow .ft{grid-column:2/4;color:var(--sub);font-size:12.5px;line-height:1.45}
+.frow:active{background:var(--hover)}
+
+/* 찾기 · 차 카드 */
+.ftool{display:flex;align-items:center;gap:12px;margin:4px 0 12px}
+.fq{flex:1;height:48px;background:var(--panel)}
+.fstamp{color:var(--mute);font-size:12px;white-space:nowrap}
+.fstamp.bad{color:var(--bad)}
+@media (max-width:640px){.ftool{flex-direction:column;align-items:stretch;gap:6px}.fq{flex:none}.fstamp{text-align:right}}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.fcar{display:flex;flex-direction:column;gap:6px;min-width:0;text-align:left;padding:14px 14px 12px;border-radius:16px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);color:var(--txt);transition:transform .08s,border-color .12s}
+.fcar:active{transform:scale(.985)}
+.fcar.c-bad{border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+.fcar.c-warn{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.fh{display:flex;align-items:center;gap:10px;min-width:0}
+.fdot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex-shrink:0;box-shadow:0 0 0 3px var(--panel2)}
+.c-ok .fdot,.fdot.c-ok{background:var(--ok)}
+.c-bad .fdot,.fdot.c-bad{background:var(--bad)}
+.c-warn .fdot,.fdot.c-warn{background:var(--warn)}
+.c-info .fdot,.fdot.c-info{background:var(--info)}
+.c-staff .fdot,.fdot.c-staff{background:var(--acc)}
+.fn{flex:1;min-width:0}
+.fn b{display:block;font-size:15.5px;font-weight:740;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.3px}
+.fn small{display:block;color:var(--mute);font-size:12px;line-height:1.3}
+.fm{font-size:14px;font-weight:680;line-height:1.35}
+.fs{font-size:12.5px;color:var(--sub);line-height:1.4;min-height:17px}
+.pill.staff{color:var(--accInk);background:var(--acc)}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.fchip{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:9px;background:var(--panel2);color:var(--sub);font-size:12px;font-weight:680;white-space:nowrap}
+.fchip .ico{width:14px;height:14px}
+.fchip.warn{color:var(--warn);background:var(--warnS)}
+.fchip.mute{color:var(--mute)}
+.fsig{display:inline-flex;align-items:flex-end;gap:2px;height:13px}
+.fsig i{display:block;width:3px;background:var(--line2);border-radius:1px}
+.fsig i.on{background:var(--sub)}
+.fbar{position:relative;height:8px;border-radius:4px;background:var(--panel2);margin-top:6px;overflow:hidden}
+.fbar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.fbar .b-done{background:color-mix(in srgb,var(--mute) 60%,transparent)}
+.fbar .b-act{background:var(--info)}
+.fbar .b-next{background:color-mix(in srgb,var(--info) 35%,transparent)}
+.fbar .b-late{background:var(--warn)}
+.fbar b.now{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--txt);border-radius:1px}
+.fempty{padding:20px;text-align:center;color:var(--mute);font-size:13px}
+.card.fempty{grid-column:1/-1}
+
+/* 상세 시트 — 가로 화면은 오른쪽, 세로 · 좁은 화면은 아래에서 */
+.fsheet{position:fixed;inset:0;z-index:70;display:flex;justify-content:flex-end}
+.fsback{position:absolute;inset:0;background:var(--overlay)}
+.fsbox{position:relative;width:min(580px,100%);height:100%;background:var(--bg);display:flex;flex-direction:column;box-shadow:var(--shadowL);animation:fsin .18s ease-out}
+@keyframes fsin{from{transform:translateX(28px);opacity:.5}to{transform:none;opacity:1}}
+@media (max-width:760px),(orientation:portrait) and (max-width:1100px){.fsheet{align-items:flex-end}.fsbox{width:100%;height:92%;border-radius:20px 20px 0 0;overflow:hidden;animation:fsup .2s ease-out}}
+@keyframes fsup{from{transform:translateY(30px);opacity:.5}to{transform:none;opacity:1}}
+.fshd{display:flex;align-items:center;gap:12px;padding:12px 14px 12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+.fshd > div{flex:1;min-width:0}
+.fshd b{display:block;font-size:17.5px;font-weight:760;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fshd small{display:block;color:var(--sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fsb{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.fsec{background:var(--panel);border-radius:var(--r);box-shadow:var(--shadow);padding:14px}
+.fsec h4{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:13px;color:var(--sub);font-weight:720}
+.fsec h4 .ico{width:16px;height:16px}
+.finfo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.finfo > div{background:var(--panel2);border-radius:11px;padding:10px 12px;min-width:0}
+.finfo small{display:block;color:var(--mute);font-size:11.5px;font-weight:680}
+.finfo b{display:block;font-size:14.5px;font-weight:700;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.fact{display:flex;flex-wrap:wrap;gap:8px}
+.fact .btn{flex:1 1 170px;height:50px;font-size:14.5px;border-radius:12px;text-decoration:none}
+.fact .btn .ico{width:18px;height:18px}
+.fnote{font-size:12.5px;color:var(--sub);line-height:1.6;margin-top:8px}
+.fnote .spin{width:14px;height:14px;vertical-align:-2px}
+.fstaff{display:flex;flex-direction:column;gap:2px;margin-bottom:10px;padding:10px 12px;border-radius:11px;background:var(--accSoft)}
+.fstaff b{font-size:15px}
+.fstaff span{color:var(--sub);font-size:12.5px}
+.fbarlbl{display:flex;justify-content:space-between;gap:8px;margin-top:4px;color:var(--mute);font-size:11px}
+.fevs{display:flex;flex-direction:column;margin-top:8px}
+.fev{display:grid;grid-template-columns:46px auto minmax(0,1fr);gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.fev:first-child{border-top:0}
+.fev time{color:var(--mute);font-size:12px}
+.fkind{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.fkind button{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line2);background:var(--panel);font-weight:680;font-size:13.5px}
+.fkind button.on{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.fup:empty{display:none}
+.fphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin-top:12px}
+.fphs .fempty{grid-column:1/-1;padding:12px}
+.fph{border:0;padding:0;background:none;text-align:left;color:var(--txt);min-width:0}
+.fph img,.fphx{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:11px;background:var(--panel2);display:block}
+.fphx{display:flex;align-items:center;justify-content:center;color:var(--mute)}
+.fph small{display:block;font-size:11px;color:var(--mute);margin-top:4px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flight{position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.9);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+.flight img{max-width:100%;max-height:76vh;border-radius:10px;background:#111}
+.flight p{color:#fff;font-size:13px;margin:10px 0 0;text-align:center;max-width:720px}
+.flight .fls{color:rgba(255,255,255,.6)}
+
+/* 잠금 화면 — 뒤 화면이 비치지 않게 */
+.lock.flock{background:var(--bg);backdrop-filter:none}
+.flock .gcard{width:min(440px,100%)}
+.fll{color:var(--sub);font-size:13.5px;margin:0 0 18px;line-height:1.6}
+.btn.huge{width:100%;height:66px;font-size:16.5px;border-radius:15px;gap:10px}
+.btn.huge .ico{width:26px;height:26px}
+.fpkart{display:flex;justify-content:center;margin:4px 0 2px}
+.fpkart .ico{width:76px;height:76px;padding:17px;border-radius:22px;background:var(--accSoft);color:var(--txt2)}
+
+/* 로그인 화면 — 태블릿 세로에서도 여유 있게 */
+@media (max-width:980px){.fieldpg .gside{padding:72px 18px 32px}}

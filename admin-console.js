@@ -1,0 +1,1810 @@
+/* ═══════════════════════════════════════════════════════════════
+   CARO 관리 — 설치형 관리 프로그램 화면 (v1.1.0 · 2026-12-22)
+   ─ 로그인: 비밀번호 → OTP(2단계 인증) → 이 PC 확인(PC 열쇠 서명) → 콘솔 세션(60분, 45분마다 조용히 연장)
+   ─ 메뉴: 역할(대표 · 관제 · 예약·고객 · 차량·정비 · 정산)에 맞는 것만 보인다
+   ─ 홈: 역할별 '오늘 할 일'과 숫자 카드 — 실제 데이터(실시간)로 센다. 고객 이름 · 전화번호는 홈에 띄우지 않는다
+   ─ 기존 화면(실시간 관제 · 운영관리)은 그대로 품고, 겉모습(글꼴 · 색)만 콘솔과 맞춘다
+   ─ 화면 색: 회사 스티커 색(밝은 화면 기본 · 어두운 화면 전환, 이 PC에 저장)
+   ─ PC 열쇠는 Windows 프로그램(호스트)이 갖고 있다. 이 화면은 서명만 부탁하고 열쇠를 보지 못한다.
+   ═══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  var VER = '1.2.0';
+  var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
+  var STAFF_DOMAIN = 'caromobility.kr';
+  var LOCK_MIN = 10;
+  var THEME_KEY = 'caro_theme';
+  /* ★[v1.2.0] 태블릿(현장) 모드 — field.html 이 켠다. 로그인 · OTP · 기기 승인은 PC 와 같은 흐름, 기기 열쇠는 브라우저 안(IndexedDB)에서 만든다 */
+  var FIELD = window.CARO_FIELD === true;
+  var W = FIELD ? { dev: '태블릿', thisDev: '이 태블릿', no: '기기 번호' } : { dev: 'PC', thisDev: '이 PC', no: 'PC 번호' };
+  var SEEN_KEY = 'caro_field_seen';
+  var SKIN = 'admin-console-skin.css?v=1';
+
+  /* ───────── 작은 도구 ───────── */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function el(tag, a) {
+    var e = document.createElement(tag), i, k;
+    if (a) for (k in a) {
+      if (!Object.prototype.hasOwnProperty.call(a, k) || a[k] == null || a[k] === false) continue;
+      if (k === 'text') e.textContent = a[k];
+      else if (k === 'html') e.innerHTML = a[k];          /* 상수 문자열(아이콘)만 넣는다 */
+      else if (k === 'on') { for (var ev in a.on) e.addEventListener(ev, a.on[ev]); }
+      else if (k === 'cls') e.className = a[k];
+      else if (k === 'style') e.style.cssText = a[k];
+      else e.setAttribute(k, a[k] === true ? '' : a[k]);
+    }
+    for (i = 2; i < arguments.length; i++) add(e, arguments[i]);
+    return e;
+  }
+  function add(p, c) { if (c == null || c === false) return; if (Array.isArray(c)) { c.forEach(function (x) { add(p, x); }); return; } p.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c); }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  var _tt = null;
+  function toast(m) { var t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(_tt); _tt = setTimeout(function () { t.classList.remove('show'); }, 3200); }
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtTime(ms) { if (!ms) return '—'; var d = new Date(ms); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function hm(ms) { if (!ms) return '—'; var d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function md(ms) { if (!ms) return '—'; var d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function ago(ms) { if (!ms) return '—'; var s = Math.round((Date.now() - ms) / 1000); if (s < 60) return '방금'; if (s < 3600) return Math.floor(s / 60) + '분 전'; if (s < 86400) return Math.floor(s / 3600) + '시간 전'; return Math.floor(s / 86400) + '일 전'; }
+  function durTxt(ms) { var m = Math.max(0, Math.round(ms / 60000)); if (m < 60) return m + '분'; if (m < 1440) return Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : ''); return Math.floor(m / 1440) + '일' + (Math.floor((m % 1440) / 60) ? ' ' + Math.floor((m % 1440) / 60) + '시간' : ''); }
+  function left(ms) { var m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
+  function won(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function dateKo(ms) { var d = new Date(ms || Date.now()); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + '일월화수목금토'.charAt(d.getDay()) + ')'; }
+  function msgOf(e) {
+    var c = (e && e.code) || '', m = String((e && e.message) || '');
+    if (/network|unavailable|deadline/.test(c) || /network/i.test(m)) return '인터넷 연결을 확인하세요.';
+    if (/too-many/.test(c)) return '시도가 너무 잦습니다. 잠시 뒤에 다시 하세요.';
+    if (/wrong-password|invalid-credential|invalid-login/.test(c)) return '아이디 또는 비밀번호가 올바르지 않습니다.';
+    if (/user-not-found/.test(c)) return '등록되지 않은 계정입니다.';
+    if (/user-disabled/.test(c)) return '사용이 중지된 계정입니다.';
+    if (/invalid-verification-code|invalid-totp|code-expired/.test(c)) return '6자리 번호가 맞지 않습니다. 인증 앱의 새 번호를 넣으세요.';
+    if (/requires-recent-login/.test(c)) return '보안을 위해 다시 로그인해야 합니다.';
+    if (/user-token-expired|invalid-user-token|user-mismatch/.test(c)) return '보안을 위해 다시 로그인하세요.';
+    m = m.replace(/^[a-z-]+:\s*/, '');
+    return m || '처리하지 못했습니다' + (c ? ' (' + c + ')' : '');
+  }
+  function busy(btn, on, label) { if (!btn) return; if (on) { if (!btn._kids) btn._kids = Array.prototype.slice.call(btn.childNodes); btn.disabled = true; clear(btn); add(btn, [el('span', { cls: 'spin' }), ' ' + (label || '확인 중…')]); } else { btn.disabled = false; if (btn._kids) { clear(btn); btn._kids.forEach(function (n) { btn.appendChild(n); }); btn._kids = null; } } }
+
+  var ICON = {
+    home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    inbox: '<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.4 3.5 5.2"/>',
+    mega: '<path d="M3 10v4l11 5V5z"/><path d="M14 8h3a3 3 0 0 1 0 8h-3M6 15l1 5h3l-1-4"/>',
+    brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
+    car: '<path d="M5 16l1.5-6h11L19 16"/><rect x="3" y="12" width="18" height="6" rx="2"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/>',
+    crown: '<path d="M4 18h16l1-10-5 4-4-7-4 7-5-4z"/>',
+    key: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
+    won: '<path d="M4 7l3 10 3-8 2 6 2-6 3 8 3-10M3 11h18M3 14h18"/>',
+    bill: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>',
+    alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 6h4M12 17h.01"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    out: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
+    tab: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18h2"/>',
+    finger: '<path d="M7.2 4.6A8.5 8.5 0 0 1 20.5 11.5v1.2"/><path d="M3.6 9.1A8.5 8.5 0 0 1 5 6.6"/><path d="M3.5 13.5v-1.2a8.4 8.4 0 0 1 .2-1.8"/><path d="M7.8 19.6a14 14 0 0 0 .7-4.4V12a3.5 3.5 0 0 1 7 0v1.1"/><path d="M12 12v3.2a17.5 17.5 0 0 1-1.5 7"/><path d="M15.4 16.7a20 20 0 0 1-1 4.8"/><path d="M5.2 16.9a10.5 10.5 0 0 0 .3-2.4v-2.2A6.5 6.5 0 0 1 17.8 9"/><path d="M19.1 15.8c-.1 1.1-.3 2.2-.6 3.3"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    map: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    route: '<path d="M3.5 10.5l17-7-7 17-2.2-7.8z"/>',
+    sparkle: '<path d="M11 3l1.9 4.9L17.8 9.8 12.9 11.7 11 16.6l-1.9-4.9L4.2 9.8l4.9-1.9z"/><path d="M18.5 14.5l.8 2.1 2.2.9-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.9z"/>',
+    bat: '<rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M9.5 10v4"/>',
+    fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M7 7.5h4"/><path d="M14 9h2a2 2 0 0 1 2 2v5.5a1.5 1.5 0 0 0 3 0V8.5L18 5.5"/>',
+    layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>'
+  };
+  function icon(n, cls) { return el('span', { cls: 'ico' + (cls ? ' ' + cls : ''), html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[n] || '') + '</svg>' }); }
+
+  var ROLES = {
+    owner:   { name: '대표',      desc: '모든 메뉴 + 직원·역할 · PC 승인 · 작업 기록' },
+    control: { name: '관제',      desc: '실시간 위치 · 원격 명령(문열기·시동차단) · 기기 진단' },
+    cs:      { name: '예약·고객', desc: '예약 · 반납 · 차량 변경 · 회원 · 문의 · 공지 · 기업 비즈' },
+    fleet:   { name: '차량·정비', desc: '차량 등록·수정 · 요금표 · 더 블랙 · 월렌트 차량' },
+    finance: { name: '정산',      desc: '요금 설정 · 미납 · 추가 요금 · 환불 · 월렌트 정산' },
+    field:   { name: '현장',      desc: '태블릿 — 차량 현황 · 정비·청소 이동 · 현장 사진 (PC 메뉴 없음)' }
+  };
+  var ROLE_ORDER = ['owner', 'control', 'cs', 'fleet', 'finance', 'field'];
+  function roleChip(r) { return el('span', { cls: 'chip ' + r, text: (ROLES[r] || { name: r }).name }); }
+
+  var MENU = [
+    { g: null, role: null, items: [{ id: 'home', label: '홈', icon: 'home', view: 'home' }] },
+    { g: '관제', role: 'control', items: [{ id: 'live', label: '실시간 관제', icon: 'radar', view: 'control', desc: '지도 · 원격 명령 · 기기 진단 · 주차장 층' }] },
+    { g: '예약·고객', role: 'cs', items: [
+      { id: 'resv', label: '예약', icon: 'cal', view: 'ops', tab: 'resv', desc: '예약 조회 · 취소 · 강제 반납 · 차량 변경' },
+      { id: 'inbox', label: '문의함', icon: 'inbox', view: 'ops', tab: 'inbox', desc: '사고 접수 · 1:1 문의' },
+      { id: 'chat', label: '상담 통계', icon: 'chat', view: 'ops', tab: 'chat', desc: 'AI 상담 기록 · 통계' },
+      { id: 'members', label: '회원', icon: 'users', view: 'ops', tab: 'members', desc: '회원 조회 · 이용 정지' },
+      { id: 'notice', label: '공지·이벤트', icon: 'mega', view: 'ops', tab: 'notice', desc: '공지 · 이벤트 등록' },
+      { id: 'biz', label: '기업 비즈', icon: 'brief', view: 'ops', tab: 'biz', desc: '기업 신청 승인 · 회원사' }] },
+    { g: '차량·정비', role: 'fleet', items: [
+      { id: 'cars', label: '차량 관리', icon: 'car', view: 'ops', tab: 'price', desc: '차량 등록 · 수정 · 요금표' },
+      { id: 'black', label: '더 블랙', icon: 'crown', view: 'ops', tab: 'black', desc: '더 블랙 차량' },
+      { id: 'monthly', label: '월렌트', icon: 'key', view: 'ops', tab: 'monthly', desc: '월렌트 차량 · 계약' }] },
+    { g: '정산', role: 'finance', items: [
+      { id: 'pricing', label: '요금 설정', icon: 'won', view: 'ops', tab: 'price', desc: '시간 · km 요금 · 성수기 · 주말' },
+      { id: 'debt', label: '미납·추가 요금', icon: 'bill', view: 'ops', tab: 'debt', desc: '미납 · 추가 요금 · 이용 정지' },
+      { id: 'monthly2', label: '월렌트 정산', icon: 'key', view: 'ops', tab: 'monthly', desc: '월렌트 결제 · 정산' }] },
+    { g: '대표', role: 'owner', items: [
+      { id: 'staff', label: '직원·역할', icon: 'shield', view: 'staff', desc: '직원 추가 · 역할 · OTP 초기화' },
+      { id: 'pcs', label: 'PC 승인', icon: 'pc', view: 'pcs', desc: '새 PC 승인 · 해제' },
+      { id: 'audit', label: '작업 기록', icon: 'list', view: 'audit', desc: '누가 · 언제 · 무엇을 했는지' },
+      { id: 'settings', label: '설정', icon: 'gear', view: 'ops', tab: 'set', desc: '현황판 · 직원 계정(옛 화면) · 기타' }] }
+  ];
+
+  /* ───────── 태블릿(브라우저)용 기기 열쇠 ─────────
+     서명 전용 P-256 키를 '밖으로 꺼낼 수 없게(extractable:false)' 만들어 이 브라우저의 IndexedDB 에 둔다.
+     서버는 PC 와 똑같이 공개키 → 기기 번호, 1회용 값 서명으로 이 기기임을 확인한다. */
+  function b64u(buf) { var u = new Uint8Array(buf), s = ''; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function b64ud(s) { s = String(s || '').replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+  function browserHost() {
+    var DBN = 'caro-field', ST = 'keys', KID = 'device', keyP = null;
+    var NOSTORE = '이 브라우저는 기기 열쇠를 저장할 수 없습니다 — 사생활 보호(시크릿) 모드라면 끄고, 아이패드는 홈 화면 아이콘으로 여세요.';
+    function idb() {
+      return new Promise(function (res, rej) {
+        var r; try { r = indexedDB.open(DBN, 1); } catch (e) { rej(new Error(NOSTORE)); return; }
+        r.onupgradeneeded = function () { try { r.result.createObjectStore(ST); } catch (e) {} };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(new Error(NOSTORE)); };
+        r.onblocked = function () { rej(new Error('기기 열쇠 저장소가 다른 창에서 쓰이고 있습니다. 다른 CARO 현장 창을 닫고 다시 여세요.')); };
+      });
+    }
+    function tx(db, mode, fn) {
+      return new Promise(function (res, rej) {
+        var t; try { t = db.transaction(ST, mode); } catch (e) { rej(new Error(NOSTORE)); return; }
+        var r = fn(t.objectStore(ST));
+        t.oncomplete = function () { res(r ? r.result : undefined); };
+        t.onerror = function () { rej(new Error(NOSTORE)); }; t.onabort = function () { rej(new Error(NOSTORE)); };
+      });
+    }
+    function devId(pub) {
+      var raw = new Uint8Array(65); raw[0] = 4; raw.set(new Uint8Array(b64ud(pub.x)), 1); raw.set(new Uint8Array(b64ud(pub.y)), 33);
+      return crypto.subtle.digest('SHA-256', raw).then(function (h) { return b64u(h).slice(0, 32); });
+    }
+    function load() {
+      if (keyP) return keyP;
+      keyP = (function () {
+        if (!window.isSecureContext || !window.crypto || !crypto.subtle) return Promise.reject(new Error('보안 연결(https)에서만 열 수 있습니다.'));
+        if (!window.indexedDB) return Promise.reject(new Error(NOSTORE));
+        var db;
+        return idb().then(function (d) { db = d; return tx(db, 'readonly', function (s) { return s.get(KID); }); }).then(function (rec) {
+          if (rec && rec.priv && rec.pub && rec.pub.x && rec.pub.y) return rec;
+          return crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']).then(function (kp) {
+            return crypto.subtle.exportKey('jwk', kp.publicKey).then(function (j) {
+              var nr = { priv: kp.privateKey, pub: { kty: 'EC', crv: 'P-256', x: j.x, y: j.y }, at: Date.now(), v: 1 };
+              return tx(db, 'readwrite', function (s) { return s.put(nr, KID); })
+                .then(function () { return tx(db, 'readonly', function (s) { return s.get(KID); }); })
+                .then(function (back) { if (!back || !back.priv || !back.pub) throw new Error(NOSTORE); return back; });
+            });
+          });
+        }).then(function (rec) {
+          try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
+          var pub = { kty: 'EC', crv: 'P-256', x: rec.pub.x, y: rec.pub.y };
+          return devId(pub).then(function (id) { return { id: id, priv: rec.priv, pub: pub }; });
+        });
+      })();
+      keyP.catch(function () { keyP = null; });
+      return keyP;
+    }
+    function label() {
+      var ua = navigator.userAgent || '';
+      if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return '아이패드';
+      if (/SM-[TXP]\d|Galaxy Tab|GT-P\d/i.test(ua)) return '갤럭시 탭';
+      if (/Android/.test(ua)) return /Mobile/.test(ua) ? '안드로이드 휴대폰' : '안드로이드 태블릿';
+      if (/iPhone/.test(ua)) return '아이폰';
+      return '태블릿';
+    }
+    function osName() {
+      var ua = navigator.userAgent || '', m;
+      var os = (m = /Android ([\d.]+)/.exec(ua)) ? 'Android ' + m[1] : (m = /OS (\d+)[_\d]* like Mac OS X/.exec(ua)) ? 'iPadOS ' + m[1] : /Macintosh/.test(ua) ? 'iPadOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+      var br = (m = /SamsungBrowser\/(\d+)/.exec(ua)) ? 'Samsung Internet ' + m[1] : (m = /(?:Chrome|CriOS)\/(\d+)/.exec(ua)) ? 'Chrome ' + m[1] : (m = /Version\/(\d+)[\d.]* .*Safari/.exec(ua)) ? 'Safari ' + m[1] : (m = /Firefox\/(\d+)/.exec(ua)) ? 'Firefox ' + m[1] : '';
+      return (os + (os && br ? ' · ' : '') + br).slice(0, 80);
+    }
+    var SIGN_RX = /^(enroll|session|unlock)\|[A-Za-z0-9_-]{32}\|([A-Za-z0-9_-]{32})\|[A-Za-z0-9:._-]{1,128}$/;
+    return {
+      ok: true, browser: true,
+      hello: function () { return load().then(function (r) { return { deviceId: r.id, pub: r.pub, keyStorage: 'browser', pcName: label(), osUser: '', os: osName(), appVersion: VER, kind: 'tablet', feats: [] }; }); },
+      sign: function (msg) {
+        return load().then(function (r) {
+          var m = SIGN_RX.exec(String(msg || '')); if (!m || m[2] !== r.id) throw new Error('서명할 수 없는 값입니다.');
+          return crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, r.priv, new TextEncoder().encode(msg)).then(b64u);
+        });
+      },
+      exit: function () {},
+      external: function (url) { try { window.open(url, '_blank', 'noopener'); } catch (e) {} },
+      full: function () { return Promise.resolve(false); }
+    };
+  }
+
+  /* ───────── Windows 프로그램(호스트)과 말하기 ───────── */
+  var Host = FIELD ? browserHost() : (function () {
+    var wv = window.chrome && window.chrome.webview, seq = 0, pend = {};
+    if (wv) wv.addEventListener('message', function (e) {
+      var m = e.data; if (typeof m === 'string') { try { m = JSON.parse(m); } catch (x) { return; } }
+      if (!m) return;
+      if (m.id && pend[m.id]) { var p = pend[m.id]; delete pend[m.id]; if (m.error) p.rej(new Error(m.error)); else p.res(m); return; }
+      if (m.t === 'fullscreen') { try { if (window.__caroFull) window.__caroFull(!!m.on); } catch (x) {} return; }
+      if (m.t === 'update-ready') toast('새 화면 버전 ' + (m.v || '') + ' 을 받았습니다 — 프로그램을 다시 켜면 적용됩니다.');
+    });
+    function call(t, data, ms) {
+      return new Promise(function (res, rej) {
+        if (!wv) { rej(new Error('no-host')); return; }
+        var id = 'h' + (++seq); pend[id] = { res: res, rej: rej };
+        try { wv.postMessage(Object.assign({ t: t, id: id }, data || {})); } catch (e) { delete pend[id]; rej(e); return; }
+        setTimeout(function () { if (pend[id]) { delete pend[id]; rej(new Error('PC 프로그램이 응답하지 않습니다.')); } }, ms || 20000);
+      });
+    }
+    return {
+      ok: !!wv,
+      hello: function () { return call('hello', null, 30000); },
+      sign: function (msg) { return call('sign', { msg: msg }, 30000).then(function (r) { return r.sig; }); },
+      exit: function () { try { if (wv) wv.postMessage({ t: 'exit' }); } catch (e) {} },
+      external: function (url) { try { if (wv) wv.postMessage({ t: 'openExternal', url: url }); } catch (e) {} },
+      full: function (on) { return call('fullscreen', on == null ? {} : { on: !!on }, 8000).then(function (r) { return !!r.on; }); }
+    };
+  })();
+
+  /* ───────── 상태 ───────── */
+  var S = { dev: null, acct: null, session: null, resolver: null, view: null, renewT: null, frames: {}, overview: null, recent: null, recentAt: 0, idleAt: Date.now(), locked: false, menuCount: {} };
+  function FB() { return { A: window.FB_AUTH, F: window.FB_FN }; }
+  function call(name, data) { return window.FB_CALL(name, data || {}); }
+  function waitFirebase() {
+    return new Promise(function (res, rej) {
+      var n = 0; (function t() { if (window.FB_READY && window.FB_AUTH && window.FB_FN && window.FB_CALL) return res(); if (++n > 150) return rej(new Error('서버(Firebase)에 연결하지 못했습니다. 인터넷 연결을 확인하세요.')); setTimeout(t, 100); })();
+    });
+  }
+
+  /* ───────── 화면 색 (밝게 / 어둡게) — 품은 화면도 같은 값(caro_theme)을 따른다 ───────── */
+  function themeNow() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+  function themeSet(t, save) {
+    t = t === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+    if (save !== false) { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} }
+    Object.keys(S.frames).forEach(function (k) { try { skinFrame(S.frames[k].querySelector('iframe')); } catch (e) {} });
+  }
+  function themeToggle() { themeSet(themeNow() === 'dark' ? 'light' : 'dark'); }
+  window.addEventListener('storage', function (e) { if (e.key === THEME_KEY && (e.newValue === 'light' || e.newValue === 'dark') && e.newValue !== themeNow()) themeSet(e.newValue, false); });
+  ['#gTheme', '#btnTheme'].forEach(function (s) { var b = $(s); if (b) b.addEventListener('click', themeToggle); });
+
+  /* ───────── 시작 · 로그인 화면 ───────── */
+  var STEP_NAME = ['비밀번호', 'OTP', FIELD ? '기기 확인' : 'PC 확인'];
+  function gate(title, lead, body, step) {
+    var g = $('#gate'); g.classList.remove('hide'); $('#app').classList.add('hide');
+    var steps = null;
+    if (step) {
+      steps = el('div', { cls: 'gsteps' });
+      STEP_NAME.forEach(function (nm, i) {
+        var n = i + 1, st = n < step ? 'done' : n === step ? 'on' : '';
+        if (i) steps.appendChild(el('span', { cls: 'gln' + (n <= step ? ' done' : '') }));
+        steps.appendChild(el('span', { cls: 'gst ' + st }, el('i', null, n < step ? icon('check') : String(n)), nm));
+      });
+    }
+    var card = el('div', { cls: 'gcard' }, steps,
+      title ? el('h1', { text: title }) : null,
+      lead ? el('p', { cls: 'lead', text: lead }) : null, body);
+    clear($('#gbox')).appendChild(card);
+    var f = card.querySelector('input'); if (f) setTimeout(function () { try { f.focus(); } catch (e) {} }, 30);
+    return card;
+  }
+  function keyName(d) { return (d && d.keyStorage === 'tpm') ? 'TPM 보안칩 열쇠' : (d && d.keyStorage === 'browser') ? '기기 보안 열쇠 (꺼낼 수 없는 키)' : '윈도우 보안 저장소 열쇠'; }
+  function pcBox(state) {
+    var d = S.dev || {};
+    return el('div', { cls: 'pcchip' }, icon(FIELD ? 'tab' : 'pc', 'pci'),
+      el('div', null, el('b', { text: W.thisDev + ' · ' + (d.pcName || W.dev) }), el('small', { text: keyName(d) + ' · ' + W.no + ' ' + String(d.deviceId || '').slice(0, 8) + '…' })),
+      state ? el('span', { cls: 'pill ' + (state === '승인됨' ? 'ok' : state === '해제됨' ? 'bad' : 'warn'), text: state }) : null);
+  }
+  function linkBtn(t, fn) { return el('button', { cls: 'linkbtn', type: 'button', text: t, on: { click: fn } }); }
+
+  function showNoHost() {
+    gate('CARO 관리 프로그램에서 여세요', '이 화면은 보안을 위해 사무실 PC에 설치한 CARO 관리 프로그램 안에서만 열립니다.',
+      el('div', null, el('p', { style: 'color:var(--sub);font-size:13px;margin:0', text: '크롬 같은 일반 브라우저로는 로그인할 수 없습니다. 설치 파일은 대표에게 받으세요.' })));
+  }
+
+  function showLogin(msg) {
+    S.resolver = null;
+    var em = el('input', { cls: 'inp', id: 'lgEm', type: 'text', autocomplete: 'username', spellcheck: 'false', placeholder: '회사 아이디 (@ 앞만) 또는 이메일' });
+    var pw = el('input', { cls: 'inp', id: 'lgPw', type: 'password', autocomplete: 'current-password', placeholder: '비밀번호' });
+    var err = el('div', { cls: 'err', id: 'lgErr', text: msg || '' });
+    var go = el('button', { cls: 'btn pri full', id: 'lgGo', type: 'button' }, '다음', icon('arrow'));
+    function submit() {
+      var e = normEmail(em.value), p = pw.value;
+      if (!e || !p) { err.textContent = '아이디와 비밀번호를 넣으세요.'; return; }
+      err.textContent = ''; busy(go, true, '확인 중…');
+      var f = FB();
+      f.F.signInWithEmailAndPassword(f.A, e, p).then(function () { pw.value = ''; afterPassword(); })
+        .catch(function (x) {
+          busy(go, false);
+          if (x && x.code === 'auth/multi-factor-auth-required') { pw.value = ''; try { S.resolver = f.F.getMultiFactorResolver(f.A, x); } catch (y) { err.textContent = '2단계 인증을 처리하지 못했습니다.'; return; } showOtp(e); return; }
+          err.textContent = msgOf(x);
+        });
+    }
+    go.addEventListener('click', submit);
+    [em, pw].forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); }); });
+    var reset = linkBtn('비밀번호를 잊었어요', function () {
+      var e = normEmail(em.value); if (!e) { err.textContent = '먼저 아이디를 넣으세요.'; return; }
+      var f = FB(); f.F.sendPasswordResetEmail(f.A, e).then(function () { err.style.color = 'var(--ok)'; err.textContent = e + ' 로 비밀번호 설정 메일을 보냈습니다.'; })
+        .catch(function (x) { err.style.color = ''; err.textContent = msgOf(x); });
+    });
+    gate('로그인', '회사 계정으로 로그인하세요.', el('div', null, S.dev ? pcBox() : null,
+      el('label', { cls: 'fld' }, el('span', { text: '아이디' }), em), el('label', { cls: 'fld' }, el('span', { text: '비밀번호' }), pw), go, err, reset,
+      el('div', { cls: 'note', text: FIELD ? '다음 단계에서 휴대폰 인증 앱의 6자리 번호(OTP)를 묻고, 이 태블릿이 대표가 승인한 태블릿인지 확인합니다. 처음 한 번만 하면 다음부터는 지문 · 얼굴 인식으로 엽니다.' : '다음 단계에서 휴대폰 인증 앱의 6자리 번호(OTP)를 묻고, 이 PC가 대표가 승인한 PC인지 확인합니다.' })), 1);
+  }
+  function normEmail(v) {
+    v = String(v || '').trim(); if (!v) return '';
+    if (v.toUpperCase() === 'CAROMOBILITY') return OWNER_EMAIL;
+    if (v.indexOf('@') < 0) return v.toLowerCase() + '@' + STAFF_DOMAIN;
+    return v.toLowerCase();
+  }
+
+  function showOtp(email) {
+    var code = el('input', { cls: 'inp code', id: 'otp', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '000000' });
+    var err = el('div', { cls: 'err' });
+    var go = el('button', { cls: 'btn pri full', id: 'otpGo', type: 'button', text: '확인' });
+    code.addEventListener('input', function () { code.value = code.value.replace(/\D/g, '').slice(0, 6); if (code.value.length === 6) submit(); });
+    function submit() {
+      if (code.value.length !== 6) { err.textContent = '6자리를 넣으세요.'; return; }
+      var r = S.resolver, f = FB(); if (!r) { showLogin('처음부터 다시 로그인하세요.'); return; }
+      var hint = (r.hints || []).filter(function (h) { return h.factorId === 'totp'; })[0];
+      if (!hint) { err.textContent = '이 계정은 인증 앱(OTP)이 등록되어 있지 않습니다. 대표에게 2단계 초기화를 요청하세요.'; return; }
+      busy(go, true, '확인 중…'); err.textContent = '';
+      r.resolveSignIn(f.F.TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code.value)).then(function () { S.resolver = null; afterPassword(); })
+        .catch(function (x) { busy(go, false); code.value = ''; err.textContent = msgOf(x); try { code.focus(); } catch (e) {} });
+    }
+    go.addEventListener('click', submit);
+    code.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+    var back = linkBtn('← 다른 계정으로', function () { var f = FB(); Promise.resolve(f.F.signOut(f.A)).catch(function () {}).then(function () { showLogin(); }); });
+    gate('OTP 6자리', email + ' — 휴대폰 인증 앱(Google OTP 등)에 뜬 번호를 넣으세요.', el('div', null, code, el('div', { style: 'height:12px' }), go, err, back), 2);
+  }
+
+  /* 비밀번호(·OTP) 통과 뒤: OTP 미등록이면 등록부터, 아니면 PC 확인 */
+  function afterPassword() {
+    var f = FB(), u = f.A.currentUser;
+    if (!u) { showLogin(); return; }
+    u.getIdTokenResult(true).then(function (r) {
+      var c = (r && r.claims) || {};
+      var mfa = !!(c.firebase && c.firebase.sign_in_second_factor);
+      /* 같은 창 새로고침: 이 PC의 콘솔 세션이 살아 있으면 이어서(PC 서명으로 연장) */
+      if (FIELD && !mfa && c.con === 1 && S.dev && c.dev === S.dev.deviceId) { fieldReopen(c); return; }
+      var con = c.con === 1 && S.dev && c.dev === S.dev.deviceId && Number(c.sx || 0) > Date.now() + 30000;
+      if (mfa || con) { checkPc(); return; }
+      var fs = []; try { fs = f.F.multiFactor(u).enrolledFactors || []; } catch (e) {}
+      if (fs.length) { Promise.resolve(f.F.signOut(f.A)).catch(function () {}).then(function () { showLogin('OTP 번호까지 넣어 다시 로그인하세요.'); }); return; }
+      showMfaEnroll();
+    }).catch(function (e) { showLogin(msgOf(e)); });
+  }
+
+  function showMfaEnroll() {
+    var f = FB(), u = f.A.currentUser;
+    var box = el('div', null, el('div', { cls: 'gload' }, el('span', { cls: 'spin' }), ' 인증 앱 등록을 준비하는 중…'));
+    gate('인증 앱(OTP) 등록', '이 계정은 아직 2단계 인증이 없습니다. 관리 프로그램은 OTP 가 꼭 필요합니다.', box, 2);
+    var mf; try { mf = f.F.multiFactor(u); } catch (e) { clear(box).appendChild(el('div', { cls: 'err', text: '2단계 인증을 지원하지 않는 상태입니다.' })); return; }
+    /* 먼저 관리 프로그램을 쓸 수 있는 계정인지 서버에 확인(고객 계정에는 OTP 등록을 띄우지 않는다) — 대표 메일 인증 표시도 이때 */
+    call('consoleHello', { deviceId: S.dev.deviceId }).then(function () {
+      return Promise.resolve(u.reload ? u.reload() : null).catch(function () {}).then(function () { return u.getIdToken(true); });
+    }).then(function () { return mf.getSession(); }).then(function (sess) { return f.F.TotpMultiFactorGenerator.generateSecret(sess); }).then(function (secret) {
+      var img = el('img', { alt: 'OTP 등록 QR' });
+      try {
+        var qr = window.qrcode(0, 'M');
+        var url = String(secret.generateQrCodeUrl(u.email, 'CARO-Control')).replace(/[^\x21-\x7e]/g, function (c) { return encodeURIComponent(c); });
+        qr.addData(url); qr.make(); img.src = qr.createDataURL(6, 0);
+      } catch (e) { img = el('div', { cls: 'secret', text: 'QR 을 그리지 못했습니다 — 아래 키를 앱에 직접 넣으세요.' }); }
+      var code = el('input', { cls: 'inp code', type: 'text', inputmode: 'numeric', maxlength: '6', placeholder: '000000' });
+      var err = el('div', { cls: 'err' });
+      var go = el('button', { cls: 'btn pri full', type: 'button', text: '등록 완료' });
+      code.addEventListener('input', function () { code.value = code.value.replace(/\D/g, '').slice(0, 6); });
+      go.addEventListener('click', function () {
+        if (code.value.length !== 6) { err.textContent = '6자리를 넣으세요.'; return; }
+        busy(go, true, '등록하는 중…');
+        Promise.resolve(mf.enroll(f.F.TotpMultiFactorGenerator.assertionForEnrollment(secret, code.value), '인증앱')).then(function () {
+          return Promise.resolve(f.F.signOut(f.A)).catch(function () {});
+        }).then(function () { showLogin('등록했습니다. 이제 비밀번호와 OTP 6자리로 다시 로그인하세요.'); $('#lgErr').style.color = 'var(--ok)'; })
+          .catch(function (x) { busy(go, false); code.value = ''; err.textContent = msgOf(x); });
+      });
+      clear(box);
+      add(box, [el('p', { style: 'margin:0 0 8px;color:var(--sub);font-size:13px', text: '① 휴대폰에 인증 앱(Google OTP · Microsoft Authenticator)을 설치하고 QR 을 찍으세요.' }),
+        el('div', { cls: 'qrwrap' }, img, el('div', { style: 'flex:1' }, el('div', { style: 'font-size:12px;color:var(--mute);margin-bottom:4px', text: 'QR 이 안 되면 이 키를 직접 입력' }), el('div', { cls: 'secret', text: secret.secretKey }))),
+        el('p', { style: 'margin:0 0 8px;color:var(--sub);font-size:13px', text: '② 앱에 뜬 6자리를 넣으세요.' }), code, el('div', { style: 'height:12px' }), go, err]);
+    }).catch(function (e) {
+      var m = msgOf(e); if (/unverified-email|email/.test(String(e && e.code))) m = '이메일 인증이 안 된 계정입니다. 대표에게 계정을 다시 만들어 달라고 하세요.';
+      if (/permission-denied/.test(String(e && e.code))) { failToLogin(e); return; }
+      clear(box).appendChild(el('div', { cls: 'err', text: m }));
+      box.appendChild(el('button', { cls: 'btn full', type: 'button', text: '처음으로', on: { click: function () { var f2 = FB(); Promise.resolve(f2.F.signOut(f2.A)).catch(function () {}).then(function () { showLogin(); }); } } }));
+    });
+  }
+
+  /* ───────── 이 PC 확인 → 콘솔 세션 ───────── */
+  function checkPc() {
+    gate(FIELD ? '이 태블릿 확인' : '이 PC 확인', FIELD ? '대표가 승인한 태블릿인지 확인합니다.' : '대표가 승인한 PC인지 확인합니다.', el('div', null, pcBox(), el('div', { cls: 'gload' }, el('span', { cls: 'spin' }), ' 확인 중…')), 3);
+    call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) {
+      S.acct = h;
+      if (FIELD && !h.field) { failToLogin({ message: NO_FIELD }); return; }
+      if (h.status === 'active') return openSession(h, false);
+      if (h.status === 'pending') return showPending();
+      return showEnroll(h.status === 'revoked');
+    }).catch(function (e) { failToLogin(e); });
+  }
+  function failToLogin(e) {
+    var m = msgOf(e);
+    var f = FB(); Promise.resolve(f.F.signOut(f.A)).catch(function () {}).then(function () { showLogin(m); });
+  }
+  function showEnroll(revoked) {
+    var nm = el('input', { cls: 'inp', type: 'text', maxlength: '40', value: (S.dev.pcName || ''), placeholder: FIELD ? '예: 현장 태블릿 1, 세차장 태블릿' : '예: 사무실 관제석, 대표 노트북' });
+    var err = el('div', { cls: 'err' });
+    var go = el('button', { cls: 'btn pri full', type: 'button', text: S.acct && S.acct.superAdmin ? W.thisDev + ' 등록 (대표 — 바로 승인)' : W.thisDev + ' 등록 요청' });
+    go.addEventListener('click', function () {
+      busy(go, true, '등록하는 중…'); err.textContent = '';
+      var uid = FB().A.currentUser.uid;
+      call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) {
+        return Host.sign('enroll|' + h.nonce + '|' + S.dev.deviceId + '|' + uid).then(function (sig) {
+          var ed = { pub: S.dev.pub, deviceId: S.dev.deviceId, nonce: h.nonce, sig: sig, name: nm.value.trim(), pcName: S.dev.pcName, osUser: S.dev.osUser,
+            keyStorage: S.dev.keyStorage, appVersion: S.dev.appVersion, os: S.dev.os };
+          if (FIELD) ed.kind = 'tablet';
+          return call('consoleEnroll', ed);
+        });
+      }).then(function (r) { if (r.status === 'active') checkPc(); else showPending(); })
+        .catch(function (e) { busy(go, false); err.textContent = msgOf(e); if (/mfa-required|recent/.test(String(e && e.message))) setTimeout(function () { failToLogin(e); }, 1500); });
+    });
+    gate(revoked ? '사용이 중지된 ' + W.dev : '처음 쓰는 ' + W.dev, FIELD ? (revoked ? '대표가 이 태블릿을 해제했습니다. 계속 쓰려면 다시 승인을 받아야 합니다.' : '이 태블릿을 등록하고 대표 승인을 받으면 들어갈 수 있습니다.') : (revoked ? '대표가 이 PC를 해제했습니다. 계속 쓰려면 다시 승인을 받아야 합니다.' : '이 PC를 등록하고 대표 승인을 받으면 들어갈 수 있습니다.'),
+      el('div', null, pcBox(revoked ? '해제됨' : null), el('label', { cls: 'fld' }, el('span', { text: W.dev + ' 이름 (대표 화면에 보일 이름)' }), nm), go, err,
+        el('div', { cls: 'note', text: FIELD ? '기기 열쇠는 이 태블릿의 브라우저 안에서만 쓰이고 밖으로 나가지 않습니다. 등록 요청은 대표 화면의 [PC 승인]에 뜹니다. 아이패드는 먼저 홈 화면에 추가한 뒤 그 아이콘으로 열어서 등록하세요.' : 'PC 열쇠는 이 PC 안(가능하면 TPM 보안칩)에서만 쓰이고 밖으로 나가지 않습니다. 등록 요청은 대표 화면의 [PC 승인]에 뜹니다.' }),
+        linkBtn('← 로그아웃', function () { failToLogin({ message: '' }); })), 3);
+  }
+  var _pendT = null;
+  function showPending() {
+    var st = el('div', { cls: 'gload', style: 'justify-content:flex-start;min-height:0' }, el('span', { cls: 'spin' }), ' 대표 승인을 기다리는 중… (승인되면 자동으로 들어갑니다)');
+    gate('승인 대기', FIELD ? '대표가 [PC 승인] 화면에서 이 태블릿을 승인해야 합니다.' : '대표가 [PC 승인] 화면에서 이 PC를 승인해야 합니다.', el('div', null, pcBox('승인 대기'), st,
+      el('div', { cls: 'note', text: FIELD ? '대표에게 태블릿 이름과 기기 번호 앞 8자리를 알려 주세요. 15분이 지나면 보안을 위해 다시 로그인하라고 나옵니다.' : '대표에게 PC 이름과 PC 번호 앞 8자리를 알려 주세요. 15분이 지나면 보안을 위해 다시 로그인하라고 나옵니다.' }),
+      linkBtn('← 로그아웃', function () { clearTimeout(_pendT); failToLogin({ message: '' }); })), 3);
+    clearTimeout(_pendT);
+    _pendT = setTimeout(function poll() {
+      call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) {
+        if (h.status === 'active') { checkPc(); return; }
+        if (h.status === 'revoked') { showEnroll(true); return; }
+        if (!h.mfaLogin) { failToLogin({ message: '승인을 기다리는 동안 15분이 지났습니다. 다시 로그인하세요.' }); return; }
+        _pendT = setTimeout(poll, 10000);
+      }).catch(function (e) { failToLogin(e); });
+    }, 10000);
+  }
+  function openSession(h, renew) {
+    var uid = FB().A.currentUser.uid;
+    return Host.sign('session|' + h.nonce + '|' + S.dev.deviceId + '|' + uid).then(function (sig) {
+      return call('consoleSession', { deviceId: S.dev.deviceId, nonce: h.nonce, sig: sig });
+    }).then(function (s) {
+      var f = FB();
+      return f.F.signInWithCustomToken(f.A, s.token).then(function () { return s; });
+    }).then(function (s) {
+      S.session = s; S.acct = Object.assign({}, S.acct || {}, { roles: s.roles, superAdmin: s.superAdmin, name: s.name, email: s.email });
+      scheduleRenew(s.renewAfterMs);
+      if (!renew) { if (FIELD) enterField(); else enterApp(); } else renderFoot();
+      return s;
+    }).catch(function (e) {
+      if (renew) throw e;
+      var m = String((e && e.message) || '');
+      if (/pending/.test(m)) { showPending(); return; }
+      failToLogin(e);
+    });
+  }
+  function scheduleRenew(ms) {
+    clearTimeout(S.renewT);
+    S.renewT = setTimeout(renew, Math.max(60000, ms || 45 * 60000));
+  }
+  function renew() {
+    if (!S.session) return;
+    call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) { return openSession(h, true); })
+      .catch(function (e) {
+        var m = String((e && e.message) || ''), c = String((e && e.code) || '');
+        if (/relogin/.test(m + c) && FIELD && S.acct && S.acct.passkey) { fieldLock(false, '마지막으로 확인한 지 12시간이 지났습니다.'); return; }
+        if (/relogin|unauthenticated/.test(m + c)) { hardLock('로그인한 지 12시간이 지났습니다. 보안을 위해 다시 로그인하세요.'); return; }
+        if (/permission-denied/.test(c)) { hardLock(msgOf(e)); return; }
+        renderFoot('세션 연장 실패 — 1분 뒤 다시 시도합니다');
+        if (S.session && S.session.sx - Date.now() < 60000) { hardLock('세션이 끝났습니다. 다시 로그인하세요.'); return; }
+        scheduleRenew(60000);
+      });
+  }
+  /* 다시 로그인해야 하는 경우: 화면을 지우고 로그인으로 */
+  function hardLock(m) {
+    clearTimeout(S.renewT); S.session = null; S.overview = null; S.recent = null; S.recentAt = 0; S.menuCount = {};
+    dataStop();
+    if (FIELD) { fieldStop(); fieldSeen(false); var lk0 = $('#lock'); if (lk0) lk0.remove(); S.locked = false; }
+    var pal = $('#pal'); if (pal) pal.remove();
+    Object.keys(S.frames).forEach(function (k) { try { S.frames[k].remove(); } catch (e) {} });
+    S.frames = {}; clear($('#main'));
+    if (S.fullAuto) { S.fullAuto = false; fullSet(false); }
+    var f = FB(); Promise.resolve(f.F.signOut(f.A)).catch(function () {}).then(function () { showLogin(m); });
+  }
+
+  /* ───────── 실제 데이터 (홈 숫자 · 오늘 할 일 · 메뉴 숫자) ─────────
+     역할이 읽을 수 있는 것만 구독한다(규칙과 같은 기준). 고객 이름 · 전화번호는 쓰지 않는다. */
+  var D = { resv: null, debts: null, inq: null, acc: null, devs: null, cars: null, bl: null, err: {}, unsub: [] };
+  function canData(k) {
+    if (hasRole('owner')) return true;
+    if (k === 'resv') return hasRole('cs') || hasRole('control');
+    if (k === 'debts') return hasRole('finance');
+    if (k === 'inbox') return hasRole('cs');
+    if (k === 'devs') return hasRole('control');
+    return k === 'cars';
+  }
+  function dataStop() { D.unsub.forEach(function (u) { try { u(); } catch (e) {} }); D.unsub = []; ['resv', 'debts', 'inq', 'acc', 'devs', 'cars', 'bl'].forEach(function (k) { D[k] = null; }); D.err = {}; }
+  function dataStart() {
+    dataStop();
+    var db = window.FB_DB, FN = window.FB_FN;
+    if (!db || !FN || typeof FN.onSnapshot !== 'function' || typeof FN.collection !== 'function') return;
+    function sub(key, col) {
+      try {
+        D.unsub.push(FN.onSnapshot(FN.collection(db, col), function (s) {
+          var a = []; s.forEach(function (d) { var o = d.data() || {}; o._id = d.id; a.push(o); });
+          D[key] = a; D.err[key] = null; dataChanged();
+        }, function (e) { D[key] = null; D.err[key] = (e && e.code) || 'error'; dataChanged(); }));
+      } catch (e) { D.err[key] = 'error'; }
+    }
+    sub('cars', 'cars'); sub('bl', 'bl_cars');
+    if (canData('resv')) sub('resv', 'reservations');
+    if (canData('debts')) sub('debts', 'unpaid_debts');
+    if (canData('inbox')) { sub('inq', 'support_inquiries'); sub('acc', 'accident_reports'); }
+    if (canData('devs')) sub('devs', 'devices');
+  }
+  var _dcT = null;
+  function dataChanged() { if (_dcT) return; _dcT = setTimeout(function () { _dcT = null; refreshAll(); }, 250); }
+  function refreshAll() {
+    if (!S.session) return;
+    var sm = summary(), todos = todoItems(sm);
+    S.menuCount = {
+      live: (hasRole('control') ? (sm.off ? sm.off.length : 0) + (sm.late ? sm.late.length : 0) : 0),
+      resv: (hasRole('cs') && sm.late) ? sm.late.length : 0,
+      inbox: (hasRole('cs') && sm.newInq) ? sm.newInq.length + sm.newAcc.length : 0,
+      debt: (hasRole('finance') && sm.debts) ? sm.debts.length : 0,
+      pcs: (hasRole('owner') && S.overview) ? (S.overview.pending || 0) : 0
+    };
+    renderNav();
+    var bd = $('#bellDot'); if (bd) bd.classList.toggle('hide', !todos.length);
+    var bb = $('#btnBell'); if (bb) bb.title = todos.length ? '오늘 할 일 ' + todos.length + '건' : '오늘 할 일 — 없음';
+    if (S.view === 'home') { var v = $('#v-home'); if (v) renderHome(v, sm, todos); }
+  }
+
+  /* 운영관리 화면과 같은 기준으로 예약 상태를 센다 */
+  function toMs(t) { try { if (!t) return 0; if (t.toDate) return t.toDate().getTime(); if (typeof t === 'number') return t; if (typeof t.seconds === 'number') return t.seconds * 1000; var d = new Date(t); return isNaN(d.getTime()) ? 0 : d.getTime(); } catch (e) { return 0; } }
+  function fixedStatus(d) {
+    if (d.cancelled) return '취소';
+    if (d.returned) return '반납완료';
+    var raw = ('' + (d.status || '')).toLowerCase();
+    if (raw.indexOf('취소') >= 0 || raw.indexOf('cancel') >= 0) return '취소';
+    if (raw.indexOf('반납') >= 0 || raw.indexOf('returned') >= 0 || raw.indexOf('complete') >= 0) return '반납완료';
+    if (raw.indexOf('사고') >= 0 || raw.indexOf('고장') >= 0 || raw.indexOf('accident') >= 0 || raw.indexOf('break') >= 0 || raw.indexOf('repair') >= 0 || raw.indexOf('점검') >= 0) return '사고·고장';
+    return '';
+  }
+  function timeStatus(sMs, eMs, now) {
+    if (eMs && now > eMs) return '반납지연';
+    if (sMs && eMs && now >= sMs && now <= eMs) return '대여중';
+    return '예약확정';
+  }
+  function resvCar(d) {
+    if (typeof d.carName === 'string') return d.carName;
+    if (typeof d.carTitle === 'string') return d.carTitle;
+    var c = d.car;
+    if (typeof c === 'string') return c;
+    if (c && typeof c === 'object') return c.name || c.carName || c.title || c.model || '차량';
+    return '차량';
+  }
+  function carDocName(c) { return String(c.name || c.model || c._id || '차량'); }
+  function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+  /* 실시간 관제와 같은 '통신 끊김' 기준(보고 주기 × 2 + 30초) + 홈에서는 1분 더 기다린다 */
+  function devOnline(d, now) {
+    var ls = toMs(d.lastSeen); if (!ls) return false;
+    var vbat = num(d.vbat), batLow = num(d.batLow), protNext = num(d.protNext);
+    var lowbat = vbat != null && vbat >= 5 && vbat < ((batLow > 0 ? batLow : 11.6) + 0.05) && d.acc !== true;
+    var win = d.prot === true ? (((protNext > 0 ? Math.min(protNext, 300) : 240) + 20) * 60000) : (d.park === true ? 630000 : (lowbat ? 1230000 : 150000));
+    return d.status === 'online' && now - ls < win + 60000;
+  }
+  function inboxNew(d) { var v = d.status || 'new'; return v === 'received' || v === 'new'; }
+  function inboxTs(d) { if (d.createdTs) return d.createdTs; if (d.createdAtMs) return d.createdAtMs; return toMs(d.createdAt); }
+  function debtTs(d) { return d.createdTs || d.ts || toMs(d.createdAt) || 0; }
+  function summary() {
+    var now = Date.now(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    var t0 = d0.getTime(), t1 = t0 + 86400000, sm = { now: now };
+    if (D.resv) {
+      var R = D.resv.map(function (d) { var sMs = toMs(d.startAt || d.startTime || d.start), eMs = toMs(d.endAt || d.endTime || d.end); return { id: d._id, car: resvCar(d), sMs: sMs, eMs: eMs, st: fixedStatus(d) || timeStatus(sMs, eMs, now) }; });
+      sm.inUse = R.filter(function (r) { return r.st === '대여중' || r.st === '반납지연'; });
+      sm.late = R.filter(function (r) { return r.st === '반납지연'; }).sort(function (a, b) { return a.eMs - b.eMs; });
+      sm.today = R.filter(function (r) { return r.st !== '취소' && r.sMs >= t0 && r.sMs < t1; });
+      sm.soon = R.filter(function (r) { return r.st === '예약확정' && r.sMs > now && r.sMs < now + 2 * 3600000; }).sort(function (a, b) { return a.sMs - b.sMs; });
+    }
+    if (D.debts) {
+      sm.debts = D.debts.filter(function (d) { var st = String(d.status || 'unpaid'); return st === 'unpaid' || st === 'due'; }).sort(function (a, b) { return debtTs(a) - debtTs(b); });
+      sm.debtSum = sm.debts.reduce(function (s, d) { return s + (+d.amount || 0); }, 0);
+    }
+    if (D.inq || D.acc) {
+      sm.newInq = (D.inq || []).filter(inboxNew).sort(function (a, b) { return inboxTs(b) - inboxTs(a); });
+      sm.newAcc = (D.acc || []).filter(inboxNew).sort(function (a, b) { return inboxTs(b) - inboxTs(a); });
+    }
+    if (D.devs) sm.off = D.devs.filter(function (d) { var ls = toMs(d.lastSeen); return ls && now - ls < 7 * 86400000 && !devOnline(d, now); });
+    if (D.cars || D.bl) {
+      var C = (D.cars || []).concat(D.bl || []);
+      sm.carsTotal = C.length; sm.blTotal = (D.bl || []).length;
+      sm.maint = C.filter(function (c) { return c.status === '점검' || !!(c.staffMove && typeof c.staffMove === 'object' && c.staffMove.mode); });
+    }
+    return sm;
+  }
+  function shortId(id) { id = String(id || ''); return id.length > 10 ? id.slice(0, 10) + '…' : id; }
+  function devLabel(d) { return String(d.carName || d.plate || d.name || d._id || '기기'); }
+  function todoItems(sm) {
+    var out = [], now = sm.now;
+    if (sm.late && (hasRole('cs') || hasRole('control'))) sm.late.forEach(function (r) {
+      out.push({ lvl: 'bad', icon: 'clock', title: '반납 지연 · ' + r.car, sub: '반납 시각 ' + md(r.eMs) + ' · ' + durTxt(now - r.eMs) + ' 지남 · 예약 ' + shortId(r.id), tag: hasRole('cs') ? 'cs' : 'control', acts: [{ t: '예약 보기', go: 'resv' }, { t: '관제', go: 'live' }] });
+    });
+    if (hasRole('owner') && S.overview) {
+      var ov = S.overview;
+      if (ov.pending) out.push({ lvl: 'acc', icon: 'pc', title: '승인을 기다리는 PC ' + ov.pending + '대', sub: '직원이 새 PC에서 등록을 요청했습니다 — PC 번호 앞 8자리를 확인하고 승인하세요.', tag: 'owner', acts: [{ t: 'PC 승인', go: 'pcs', pri: true }] });
+      var noMfa = (ov.staff || []).filter(function (x) { return x.active && !x.mfa; });
+      if (noMfa.length) out.push({ lvl: 'warn', icon: 'shield', title: 'OTP 를 등록하지 않은 직원 ' + noMfa.length + '명', sub: noMfa.map(function (x) { return x.name || x.email; }).join(', ') + ' — 첫 로그인 때 등록 화면이 나옵니다.', tag: 'owner', acts: [{ t: '직원·역할', go: 'staff' }] });
+    }
+    if (sm.off && hasRole('control')) sm.off.forEach(function (d) {
+      out.push({ lvl: 'bad', icon: 'wifi', title: '통신 끊김 · ' + devLabel(d), sub: '마지막 보고 ' + ago(toMs(d.lastSeen)) + (d.prot === true ? ' · 배터리 보호 잠' : '') + ' · 마지막 위치를 관제에서 볼 수 있습니다', tag: 'control', acts: [{ t: '관제 보기', go: 'live' }] });
+    });
+    if (sm.debts && hasRole('finance')) sm.debts.forEach(function (d) {
+      var t = debtTs(d), days = t ? Math.max(0, Math.floor((now - t) / 86400000)) : 0;
+      out.push({ lvl: 'warn', icon: 'bill', title: '미납 · ' + won(d.amount) + '원', sub: String(d.title || d.carName || '추가 요금') + (d.carNumber ? ' · ' + d.carNumber : '') + (t ? ' · ' + days + '일째' : ''), tag: 'finance', acts: [{ t: '미납 화면', go: 'debt' }] });
+    });
+    if (sm.newAcc && hasRole('cs')) sm.newAcc.forEach(function (d) {
+      out.push({ lvl: 'bad', icon: 'alert', title: '사고 접수' + (d.carName ? ' · ' + d.carName : ''), sub: (inboxTs(d) ? ago(inboxTs(d)) + ' 접수' : '새로 접수') + ' · 문의함에서 처리', tag: 'cs', acts: [{ t: '문의함', go: 'inbox' }] });
+    });
+    if (sm.newInq && hasRole('cs')) sm.newInq.forEach(function (d) {
+      var t = String((d.category ? '[' + d.category + '] ' : '') + (d.title || '1:1 문의'));
+      out.push({ lvl: 'info', icon: 'chat', title: '새 문의 · ' + (t.length > 40 ? t.slice(0, 40) + '…' : t), sub: inboxTs(d) ? ago(inboxTs(d)) + ' 접수' : '새로 접수', tag: 'cs', acts: [{ t: '문의함', go: 'inbox' }] });
+    });
+    if (sm.soon && hasRole('cs')) sm.soon.forEach(function (r) {
+      out.push({ lvl: 'acc', icon: 'cal', title: '곧 출발 · ' + r.car, sub: hm(r.sMs) + ' 시작 (' + durTxt(r.sMs - now) + ' 뒤) · 예약 ' + shortId(r.id), tag: 'cs', acts: [{ t: '예약 보기', go: 'resv' }] });
+    });
+    if (sm.maint && hasRole('fleet')) sm.maint.forEach(function (c) {
+      var mv = c.staffMove && c.staffMove.mode;
+      out.push({ lvl: 'warn', icon: 'wrench', title: (mv ? '정비 · 청소 이동 · ' : '점검 중 · ') + carDocName(c), sub: String(c.plate || c.number || '') || '번호 없음', tag: 'fleet', acts: [{ t: '차량 관리', go: 'cars' }] });
+    });
+    return out;
+  }
+
+  /* ───────── 본 화면 ───────── */
+  function hasRole(r) { var a = S.acct || {}; return a.superAdmin === true || (a.roles || []).indexOf(r) >= 0; }
+  function visibleMenu() {
+    var seen = {}, out = [];
+    MENU.forEach(function (g) {
+      if (g.role && !hasRole(g.role)) return;
+      var items = g.items.filter(function (it) { var k = it.view + ':' + (it.tab || it.id); if (seen[k]) return false; seen[k] = 1; return true; });
+      if (items.length) out.push({ g: g.g, role: g.role, items: items });
+    });
+    return out;
+  }
+  function canGo(id) { var f = findItem(id); if (!f || (f.g.role && !hasRole(f.g.role))) return false; return visibleMenu().some(function (g) { return g.items.some(function (it) { return it.id === id; }); }); }
+  /* ★[v1.1.5] 전체 화면 — 로그인하면 자동으로 켜고, 로그아웃하면 끈다. 위쪽 단추 · F11 로 켜고 끈다 (프로그램 v1.1.2 부터) */
+  function fullOk() { return !!(Host.ok && S.dev && Array.isArray(S.dev.feats) && S.dev.feats.indexOf('fullscreen') >= 0); }
+  function fullPaint(on) { S.full = !!on; var b = $('#btnFull'); if (!b) return; b.classList.toggle('on', S.full); b.title = S.full ? '전체 화면 끄기 (F11)' : '전체 화면 (F11)'; b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); }
+  window.__caroFull = fullPaint;
+  function fullSet(on) { if (!fullOk()) return Promise.resolve(false); return Host.full(on).then(function (v) { fullPaint(v); return v; }, function () { return S.full; }); }
+  function fullToggle() { if (fullOk() && S.session) fullSet(!S.full); }
+  function enterApp() {
+    $('#gate').classList.add('hide'); $('#app').classList.remove('hide');
+    var bf = $('#btnFull'); if (bf) bf.classList.toggle('hide', !fullOk());
+    if (fullOk() && !S.fullAuto) { S.fullAuto = true; fullSet(true); }
+    $('#sbVer').textContent = 'CARO MOBILITY · v' + VER;
+    S.overview = null; S.recent = null; S.recentAt = 0;
+    renderNav(); renderWho(); renderFoot();
+    go('home');
+    dataStart();
+    if (hasRole('owner')) { refreshOverview(true).catch(function () {}); loadRecent(); }
+  }
+  function renderNav() {
+    var nav = $('#nav'); if (!nav) return;
+    var top = nav.scrollTop; clear(nav);
+    visibleMenu().forEach(function (g) {
+      if (g.g) nav.appendChild(el('div', { cls: 'grp', text: g.g }));
+      g.items.forEach(function (it) {
+        var n = S.menuCount[it.id];
+        var b = el('button', { cls: 'item' + (S.view === it.id ? ' on' : ''), type: 'button', 'data-id': it.id, 'data-n': n ? String(n > 99 ? '99+' : n) : null, title: it.desc ? it.label + ' — ' + it.desc + (n ? ' (' + n + '건)' : '') : null }, icon(it.icon), el('span', { text: it.label }));
+        b.addEventListener('click', function () { go(it.id); });
+        nav.appendChild(b);
+      });
+    });
+    nav.scrollTop = top;
+  }
+  function renderWho() {
+    var a = S.acct || {}, w = clear($('#who'));
+    var nm = a.name || (a.email || '').split('@')[0];
+    add(w, [el('div', { cls: 'av', text: (nm || 'C').slice(0, 1).toUpperCase() }), el('div', null, el('b', { text: nm }), el('small', { text: (a.roles || []).map(function (r) { return (ROLES[r] || {}).name || r; }).join(' · ') }))]);
+  }
+  function renderFoot(warn) {
+    var s = S.session, d = S.dev || {}, f = clear($('#sfoot'));
+    add(f, [
+      el('div', { cls: 'r' }, el('span', { cls: 'dot' + (warn ? ' warn' : '') }), el('b', { text: (s && s.deviceName) || d.pcName || '이 PC' }), s ? el('span', { cls: 'pill ok', text: '승인됨' }) : null),
+      el('small', { text: keyName(d) }),
+      s ? el('small', { cls: warn ? 'w' : null, text: warn || ('OTP 다시 확인까지 ' + left(s.mfaUntil)) }) : null,
+      s && s.enforce === false ? el('small', { cls: 'w', text: '시험 기간 — 크롬 관리자 화면도 열려 있음' }) : null
+    ]);
+  }
+  function findItem(id) { var r = null; MENU.forEach(function (g) { g.items.forEach(function (it) { if (it.id === id) r = { it: it, g: g }; }); }); return r; }
+  function go(id) {
+    var f = findItem(id); if (!f) return;
+    if (f.g.role && !hasRole(f.g.role)) return;
+    var it = f.it; S.view = id;
+    $('#title').textContent = it.label; $('#crumb').textContent = f.g.g ? f.g.g : dateKo();
+    document.querySelectorAll('#nav .item').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-id') === id); });
+    var main = $('#main');
+    Array.prototype.forEach.call(main.children, function (c) { c.classList.add('hide'); });
+    if (it.view === 'control' || it.view === 'ops') { showFrame(it); return; }
+    var v = $('#v-' + it.view);
+    if (!v) { v = el('div', { cls: 'view', id: 'v-' + it.view }); main.appendChild(v); }
+    v.classList.remove('hide');
+    if (it.view === 'home') { renderHome(v); if (hasRole('owner') && Date.now() - S.recentAt > 60000) loadRecent(); return; }
+    ({ staff: renderStaff, pcs: renderPcs, audit: renderAudit }[it.view] || function () {})(v);
+  }
+
+  /* 품은 화면(관제 · 운영관리): 콘솔과 같은 글꼴 · 색을 입힌다 — 동작 코드는 그대로 */
+  function skinFrame(fr) {
+    try {
+      var w = fr && fr.contentWindow, d = w && w.document;
+      if (!d || !d.documentElement || !/\/admin-(control|ops)\.html$/.test(w.location.pathname)) return false;
+      d.documentElement.setAttribute('data-theme', themeNow());
+      if (!d.head) return false;
+      if (!d.getElementById('caro-skin')) { var l = d.createElement('link'); l.id = 'caro-skin'; l.rel = 'stylesheet'; l.href = SKIN; d.head.appendChild(l); }
+      if (!w.__caroKeys) { w.__caroKeys = true; d.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openSearch(); } else if (e.key === 'F11') { e.preventDefault(); fullToggle(); } }); }
+      return true;
+    } catch (e) { return false; }
+  }
+  function showFrame(it) {
+    var key = it.view, main = $('#main'), box = S.frames[key];
+    var src = it.view === 'control' ? 'admin-control.html?console=1' : 'admin-ops.html?console=1&tab=' + encodeURIComponent(it.tab || 'resv');
+    if (!box) {
+      var ld = el('div', { cls: 'loading' }, el('span', { cls: 'spin' }), '화면을 불러오는 중…');
+      var fr = el('iframe', { title: it.label, src: src, referrerpolicy: 'same-origin' });
+      box = el('div', { cls: 'view frame', id: 'f-' + key }, ld, fr);
+      var t0 = Date.now(), tick = setInterval(function () { if (skinFrame(fr) || Date.now() - t0 > 20000) clearInterval(tick); }, 25);
+      fr.addEventListener('load', function () {
+        skinFrame(fr);
+        setTimeout(function () { ld.classList.add('hide'); }, 120);
+        /* 불러오는 사이 다른 운영 메뉴를 눌렀으면 그 탭으로 */
+        if (box.dataset.tab) { try { fr.contentWindow.postMessage({ caro: 'console-tab', tab: box.dataset.tab }, location.origin); } catch (e) {} }
+      });
+      S.frames[key] = box; main.appendChild(box);
+    } else if (it.view === 'ops') {
+      try { box.querySelector('iframe').contentWindow.postMessage({ caro: 'console-tab', tab: it.tab }, location.origin); } catch (e) {}
+    }
+    if (it.view === 'ops') box.dataset.tab = it.tab || '';
+    box.classList.remove('hide');
+  }
+  $('#btnReload').addEventListener('click', function () {
+    if (FIELD) { fieldPoll(true); if (FD.open) loadPhotos(FD.open); return; }
+    var f = findItem(S.view); if (!f) return;
+    var it = f.it;
+    if (it.view === 'control' || it.view === 'ops') {
+      var box = S.frames[it.view]; if (box) { box.remove(); delete S.frames[it.view]; }
+      showFrame(it);
+    } else go(S.view);
+  });
+  $('#btnBell').addEventListener('click', function () {
+    if (FIELD) return;
+    go('home');
+    setTimeout(function () { var c = $('#todoCard'); if (c) { c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }, 60);
+  });
+
+  /* ── 홈 ── */
+  function pageHead(title, sub, acts) {
+    return el('div', { cls: 'phd' }, el('div', null, el('h1', { text: title }), sub ? el('p', null, sub) : null), el('span', { cls: 'sp' }), acts && acts.length ? el('div', { cls: 'acts' }, acts) : null);
+  }
+  function btnI(t, ic, fn, pri, sm) { return el('button', { cls: 'btn' + (pri ? ' pri' : '') + (sm ? ' sm' : ''), type: 'button', on: { click: fn } }, ic ? icon(ic) : null, t); }
+  function dState(keys) {
+    var err = null, load = false;
+    keys.forEach(function (k) { if (D.err[k]) err = D.err[k]; else if (D[k] == null) load = true; });
+    return err ? 'err' : load ? 'load' : 'ok';
+  }
+  function errTxt(code) { return /permission/.test(String(code)) ? '이 역할로는 볼 수 없음' : '불러오지 못함'; }
+  function kpiCards(sm) {
+    var out = [], now = sm.now;
+    function k(o) {
+      var cls = 'k' + (o.cls ? ' ' + o.cls : '') + (o.v == null ? ' dim' : '');
+      var b = el(o.go && canGo(o.go) ? 'button' : 'div', { cls: cls, type: o.go && canGo(o.go) ? 'button' : null, title: o.go && canGo(o.go) ? o.l + ' 화면 열기' : null },
+        el('div', { cls: 'l' }, icon(o.icon), el('span', { text: o.l })),
+        el('div', { cls: 'v' }, o.v == null ? '—' : String(o.v), o.v == null ? null : el('small', { text: o.unit })),
+        el('div', { cls: 'f', text: o.f || '' }), el('div', { cls: 'bar' }));
+      if (o.go && canGo(o.go)) b.addEventListener('click', function () { go(o.go); });
+      out.push(b);
+    }
+    function val(keys, fn) { var st = dState(keys); return st === 'ok' ? fn() : null; }
+    function foot(keys, fn) { var st = dState(keys); if (st === 'err') { var c = null; keys.forEach(function (x) { if (D.err[x]) c = D.err[x]; }); return errTxt(c); } return st === 'load' ? '불러오는 중…' : fn(); }
+    var resvGo = hasRole('cs') ? 'resv' : 'live';
+    if (canData('resv')) {
+      k({ l: '이용 중', icon: 'car', unit: '대', go: hasRole('control') ? 'live' : 'resv', v: val(['resv'], function () { return sm.inUse.length; }), f: foot(['resv'], function () { return sm.carsTotal != null ? '전체 ' + sm.carsTotal + '대 중' : '대여 중 + 반납 지연'; }) });
+      if (hasRole('cs')) k({ l: '오늘 예약', icon: 'cal', unit: '건', go: 'resv', v: val(['resv'], function () { return sm.today.length; }), f: foot(['resv'], function () { return sm.soon.length ? '2시간 안에 출발 ' + sm.soon.length + '건' : '오늘 시작 · 취소 제외'; }) });
+      var nl = dState(['resv']) === 'ok' ? sm.late.length : 0;
+      k({ l: '반납 지연', icon: 'clock', unit: '건', go: resvGo, cls: nl ? 'bad' : '', v: val(['resv'], function () { return sm.late.length; }), f: foot(['resv'], function () { return sm.late.length ? '가장 오래 ' + durTxt(now - sm.late[0].eMs) + ' 지남' : '없음'; }) });
+    }
+    if (canData('debts')) {
+      var nd = dState(['debts']) === 'ok' ? sm.debts.length : 0;
+      k({ l: '미납', icon: 'bill', unit: '건', go: 'debt', cls: nd ? 'warn' : '', v: val(['debts'], function () { return sm.debts.length; }), f: foot(['debts'], function () { return '합계 ' + won(sm.debtSum) + '원'; }) });
+    }
+    if (canData('inbox')) {
+      var na = dState(['inq', 'acc']) === 'ok' ? sm.newAcc.length : 0;
+      k({ l: '새 문의', icon: 'chat', unit: '건', go: 'inbox', cls: na ? 'bad' : '', v: val(['inq', 'acc'], function () { return sm.newInq.length + sm.newAcc.length; }), f: foot(['inq', 'acc'], function () { return '사고 접수 ' + sm.newAcc.length + '건 포함'; }) });
+    }
+    if (canData('devs')) {
+      var no = dState(['devs']) === 'ok' ? sm.off.length : 0;
+      k({ l: '통신 끊김', icon: 'wifi', unit: '대', go: 'live', cls: no ? 'bad' : 'ok', v: val(['devs'], function () { return sm.off.length; }), f: foot(['devs'], function () { return sm.off.length ? '관제에서 마지막 위치 확인' : '모든 기기 정상'; }) });
+    }
+    if (hasRole('fleet') && !hasRole('owner')) {
+      k({ l: '전체 차량', icon: 'car', unit: '대', go: 'cars', v: val(['cars', 'bl'], function () { return sm.carsTotal; }), f: foot(['cars', 'bl'], function () { return '더 블랙 ' + sm.blTotal + '대 포함'; }) });
+      var nm2 = dState(['cars', 'bl']) === 'ok' ? sm.maint.length : 0;
+      k({ l: '점검 · 정비', icon: 'wrench', unit: '대', go: 'cars', cls: nm2 ? 'warn' : '', v: val(['cars', 'bl'], function () { return sm.maint.length; }), f: foot(['cars', 'bl'], function () { return nm2 ? '차량 관리에서 확인' : '없음'; }) });
+    }
+    return out;
+  }
+  function todoCard(todos) {
+    var card = el('div', { cls: 'card', id: 'todoCard' }, el('div', { cls: 'ch' }, el('h3', { text: '오늘 할 일' }), el('span', { cls: 'c', text: String(todos.length) })));
+    if (!todos.length) {
+      card.appendChild(el('div', { cls: 'alldone' }, icon('check'), el('b', { text: '지금 처리할 일이 없습니다' }), el('span', { text: '새 일이 생기면 여기와 왼쪽 메뉴 숫자, 위쪽 종에 바로 뜹니다.' })));
+      return card;
+    }
+    var MAX = 10;
+    todos.slice(0, MAX).forEach(function (t) {
+      var acts = (t.acts || []).filter(function (a) { return canGo(a.go); });
+      card.appendChild(el('div', { cls: 'todo' }, icon(t.icon, 'ti ' + (t.lvl || '')), el('div', { cls: 'tx' }, el('b', { text: t.title }), el('small', { text: t.sub || '' })),
+        t.tag ? el('span', { cls: 'tag', text: (ROLES[t.tag] || {}).name || t.tag }) : null,
+        el('div', { cls: 'acts' }, acts.map(function (a) { return el('button', { cls: 'btn sm' + (a.pri ? ' pri' : ''), type: 'button', text: a.t, on: { click: function () { go(a.go); } } }); }))));
+    });
+    if (todos.length > MAX) card.appendChild(el('div', { cls: 'todo more', text: '외 ' + (todos.length - MAX) + '건 — 각 화면에서 확인하세요' }));
+    return card;
+  }
+  function fleetCard(sm) {
+    var card = el('div', { cls: 'card' }, el('div', { cls: 'ch' }, el('h3', { text: '차량 상태' }), canGo('live') ? el('button', { cls: 'more', type: 'button', on: { click: function () { go('live'); } } }, '관제', icon('arrow')) : canGo('cars') ? el('button', { cls: 'more', type: 'button', on: { click: function () { go('cars'); } } }, '차량 관리', icon('arrow')) : null));
+    if (dState(['cars', 'bl']) !== 'ok') { card.appendChild(el('div', { cls: 'empty' }, dState(['cars', 'bl']) === 'err' ? '차량 정보를 불러오지 못했습니다.' : '불러오는 중…')); return card; }
+    var total = sm.carsTotal || 0, maint = sm.maint.length;
+    var useK = canData('resv') && dState(['resv']) === 'ok', inUse = useK ? Math.min(sm.inUse.length, total) : 0;
+    var avail = Math.max(0, total - inUse - maint);
+    var segs = [];
+    if (useK) segs.push({ n: inUse, c: 'var(--acc)', l: '이용 중' });
+    segs.push({ n: avail, c: 'var(--ok)', l: useK ? '이용 가능' : '운행 가능' });
+    segs.push({ n: maint, c: 'var(--warn)', l: '점검 · 정비' });
+    if (canData('devs') && dState(['devs']) === 'ok') segs.push({ n: sm.off.length, c: 'var(--bad)', l: '통신 끊김', noBar: true });
+    var bars = el('div', { cls: 'bars' });
+    segs.forEach(function (s) { if (!s.noBar && s.n > 0 && total > 0) bars.appendChild(el('i', { style: 'width:' + (s.n / total * 100).toFixed(2) + '%;background:' + s.c })); });
+    card.appendChild(el('div', { cls: 'fleet' }, bars, el('div', { cls: 'leg' }, segs.map(function (s) { return el('div', null, el('i', { style: 'background:' + s.c }), s.l, el('b', { text: String(s.n) })); })),
+      el('div', { style: 'margin-top:10px;font-size:12px;color:var(--mute)', text: '전체 ' + total + '대 (더 블랙 ' + (sm.blTotal || 0) + '대 포함)' + (useK ? '' : ' · 이용 중 숫자는 예약을 볼 수 있는 역할에만 보입니다') })));
+    return card;
+  }
+  function secCard() {
+    var s = S.session || {}, d = S.dev || {}, ov = S.overview;
+    var card = el('div', { cls: 'card' }, el('div', { cls: 'ch' }, el('h3', { text: '보안' }), el('span', { cls: 'pill ' + (s.enforce === false ? 'warn' : 'ok'), style: 'margin-left:auto', text: s.enforce === false ? '시험 기간' : '보호 중' })));
+    var rows = el('div', { cls: 'secl' });
+    function row(ic, t, v) { rows.appendChild(el('div', { cls: 'srow' }, icon(ic), el('span', { text: t }), el('b', null, v))); }
+    if (hasRole('owner') && ov) {
+      var act = (ov.devices || []).filter(function (x) { return x.status === 'active'; }).length;
+      var st = (ov.staff || []).filter(function (x) { return x.active; }), mf = st.filter(function (x) { return x.mfa; }).length;
+      row('pc', '승인된 PC', act + '대');
+      row('clock', '승인 대기', ov.pending ? el('span', { cls: 'pill warn', text: ov.pending + '대' }) : '0대');
+      row('shield', 'OTP 등록 직원', mf + ' / ' + st.length + '명');
+    }
+    row('chip', '이 PC 열쇠', d.keyStorage === 'tpm' ? 'TPM 보안칩' : '윈도우 보안 저장소');
+    if (s.mfaUntil) row('phone', 'OTP 다시 확인까지', left(s.mfaUntil));
+    card.appendChild(rows);
+    return card;
+  }
+  function recentCard() {
+    var card = el('div', { cls: 'card' }, el('div', { cls: 'ch' }, el('h3', { text: '최근 작업' }), el('button', { cls: 'more', type: 'button', on: { click: function () { go('audit'); } } }, '작업 기록', icon('arrow'))));
+    var rows = S.recent;
+    if (!rows) { card.appendChild(el('div', { cls: 'empty' }, el('span', { cls: 'spin' }), ' 불러오는 중…')); return card; }
+    if (!rows.length) { card.appendChild(el('div', { cls: 'empty', text: '아직 기록이 없습니다.' })); return card; }
+    var log = el('div', { cls: 'log' });
+    rows.slice(0, 6).forEach(function (x) {
+      var r = x.result || '', good = /^(ok|login|renew|active|pending)$/.test(r);
+      log.appendChild(el('div', { cls: 'lr' }, el('time', { text: hm(x.atMs) }), el('span', null, el('b', { text: (x.email || '—').split('@')[0] }), ' ' + (ACT_NAME[x.action] || x.action)),
+        el('span', { cls: 'pill ' + (good ? 'ok' : 'bad'), text: RES_NAME[r] || r })));
+    });
+    card.appendChild(log);
+    return card;
+  }
+  function linksCard() {
+    var tiles = el('div', { cls: 'tiles' });
+    visibleMenu().forEach(function (g) {
+      g.items.forEach(function (it) {
+        if (it.id === 'home') return;
+        tiles.appendChild(el('button', { cls: 'tile', type: 'button', on: { click: function () { go(it.id); } } },
+          el('div', { cls: 'g', text: g.g || '' }), el('div', { cls: 't' }, icon(it.icon), el('span', { text: it.label })), el('div', { cls: 'd', text: it.desc || '' })));
+      });
+    });
+    return el('div', { cls: 'card' }, el('div', { cls: 'ch' }, el('h3', { text: '내 업무 바로 가기' })), tiles);
+  }
+  function renderHome(v, sm, todos) {
+    sm = sm || summary(); todos = todos || todoItems(sm);
+    var a = S.acct || {}, nm = a.name || (a.email || '').split('@')[0];
+    var acts = [];
+    if (canGo('resv')) acts.push(btnI('예약 보기', 'cal', function () { go('resv'); }, !canGo('live')));
+    if (canGo('live')) acts.push(btnI('실시간 관제 열기', 'radar', function () { go('live'); }, true));
+    if (!canGo('live') && !canGo('resv')) {
+      if (canGo('debt')) acts.push(btnI('미납 · 추가 요금', 'bill', function () { go('debt'); }, true));
+      else if (canGo('cars')) acts.push(btnI('차량 관리', 'car', function () { go('cars'); }, true));
+    }
+    var hello = el('div', { cls: 'phd' }, el('div', null, el('h1', { text: '안녕하세요, ' + nm + '님' }),
+      el('p', null, todos.length ? ['지금 확인할 일이 ', el('b', { text: todos.length + '건' }), ' 있습니다.'] : '지금 급한 일은 없습니다. 맡은 역할의 메뉴만 보입니다.'),
+      el('div', { cls: 'chips' }, ROLE_ORDER.filter(function (r) { return (a.roles || []).indexOf(r) >= 0; }).map(roleChip))), el('span', { cls: 'sp' }), el('div', { cls: 'acts' }, acts));
+    var pad = el('div', { cls: 'pad' }, hello);
+    var ks = kpiCards(sm); if (ks.length) pad.appendChild(el('div', { cls: 'kpis' }, ks));
+    pad.appendChild(el('div', { cls: 'grid2' }, todoCard(todos), el('div', { cls: 'col' }, fleetCard(sm), secCard(), hasRole('owner') ? recentCard() : linksCard())));
+    var st = v.scrollTop; clear(v).appendChild(pad); v.scrollTop = st;
+  }
+  setInterval(function () { if (S.session && !S.locked) refreshAll(); }, 30000);
+
+  /* ── 대표: 직원·PC 목록 · 최근 작업 불러오기 ── */
+  function refreshOverview(quiet) {
+    return call('consoleAdmin', { op: 'overview' }).then(function (o) {
+      S.overview = o; refreshAll();
+      return o;
+    }).catch(function (e) { if (!quiet) toast('대표 정보를 불러오지 못했습니다: ' + msgOf(e)); throw e; });
+  }
+  function loadRecent() {
+    S.recentAt = Date.now();
+    return call('consoleAdmin', { op: 'audit', limit: 6, before: 0, email: '', action: '' }).then(function (r) {
+      S.recent = (r && r.rows) || []; if (S.view === 'home') refreshAll();
+    }).catch(function () { S.recent = []; if (S.view === 'home') refreshAll(); });
+  }
+  setInterval(function () { if (S.session && !S.locked && hasRole('owner')) { refreshOverview(true).catch(function () {}); if (S.view === 'home') loadRecent(); } }, 120000);
+
+  /* ── 대표: 직원·역할 ── */
+  function renderStaff(v) {
+    var pad = clear(v).appendChild(el('div', { cls: 'pad' }));
+    pad.appendChild(pageHead('직원 · 역할', '직원 계정 · 역할(보이는 메뉴) · OTP · 사용 여부를 관리합니다. 역할은 여러 개를 줄 수 있습니다.'));
+    var tb = el('div', { cls: 'toolbar' }, el('button', { cls: 'btn pri sm', type: 'button', text: '+ 직원 추가', on: { click: function () { staffDialog(null); } } }),
+      el('button', { cls: 'btn sm', type: 'button', text: '다시 불러오기', on: { click: function () { renderStaff(v); } } }));
+    pad.appendChild(tb);
+    var holder = pad.appendChild(el('div', { cls: 'card' }, el('div', { cls: 'empty' }, el('span', { cls: 'spin' }), ' 불러오는 중…')));
+    refreshOverview().then(function (o) {
+      var rows = (o.staff || []).slice().sort(function (a, b) { return (b.active ? 1 : 0) - (a.active ? 1 : 0) || String(a.name || a.email).localeCompare(String(b.name || b.email)); });
+      var hasOwnerRow = rows.some(function (x) { return x.email === OWNER_EMAIL; });
+      var t = el('table', { cls: 'tbl' }, el('thead', null, el('tr', null, ['이름 · 이메일', '역할', 'OTP', '상태', '마지막 로그인', ''].map(function (h) { return el('th', { text: h }); }))));
+      var tbd = el('tbody'); t.appendChild(tbd);
+      if (!hasOwnerRow) tbd.appendChild(el('tr', null, el('td', null, el('b', { text: '대표' }), el('span', { cls: 'sub', text: o.owner || OWNER_EMAIL })), el('td', null, roleChip('owner')), el('td', { text: '—' }), el('td', null, el('span', { cls: 'chip st-active', text: '사용' })), el('td', { text: '—' }), el('td')));
+      rows.forEach(function (x) {
+        tbd.appendChild(el('tr', null,
+          el('td', null, el('b', { text: x.name || '(이름 없음)' }), el('span', { cls: 'sub', text: x.email + (x.position ? ' · ' + x.position : '') })),
+          el('td', null, el('div', { cls: 'kv', style: 'gap:5px' }, (x.roles || []).length ? ROLE_ORDER.filter(function (r) { return x.roles.indexOf(r) >= 0; }).map(roleChip) : el('span', { cls: 'chip', text: '역할 없음' }))),
+          el('td', null, x.mfa ? el('span', { cls: 'res-ok', text: '등록됨' }) : el('span', { cls: 'res-warn', text: '미등록' })),
+          el('td', null, el('span', { cls: 'chip ' + (x.active ? 'st-active' : 'st-revoked'), text: x.active ? '사용' : '중지' })),
+          el('td', { text: x.lastSignIn ? fmtTime(Date.parse(x.lastSignIn)) : '—' }),
+          el('td', { cls: 'act' },
+            el('button', { cls: 'btn sm', type: 'button', text: '역할', on: { click: function () { staffDialog(x); } } }),
+            el('button', { cls: 'btn sm', type: 'button', text: x.active ? '중지' : '재개', on: { click: function () { staffActive(x, !x.active, v); } } }),
+            x.mfa ? el('button', { cls: 'btn sm', type: 'button', text: 'OTP 초기화', on: { click: function () { staffMfaReset(x, v); } } }) : null,
+            el('button', { cls: 'btn sm ghost', type: 'button', text: '비밀번호 메일', on: { click: function () { staffResetMail(x); } } }))));
+      });
+      if (!rows.length) tbd.appendChild(el('tr', null, el('td', { colspan: '6', cls: 'empty', text: '등록된 직원이 없습니다. [+ 직원 추가] 로 회사 메일(@' + STAFF_DOMAIN + ') 계정을 만드세요.' })));
+      clear(holder).appendChild(t);
+      pad.appendChild(el('div', { cls: 'note', text: '역할을 바꾸면 그 직원은 다음 로그인(또는 최대 60분 안의 세션 연장)부터 새 메뉴를 봅니다. 중지하면 데이터 접근이 바로 막힙니다.' }));
+    }).catch(function (e) { clear(holder).appendChild(el('div', { cls: 'empty res-bad', text: msgOf(e) })); });
+  }
+  function modal(title, lead, body, buttons) {
+    var m = el('div', { cls: 'modal' });
+    var box = el('div', { cls: 'mbox' }, el('h3', { text: title }), lead ? el('p', { text: lead }) : null, body, el('div', { cls: 'btns' }, buttons.map(function (b) { return b; })));
+    m.appendChild(box); document.body.appendChild(m);
+    m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
+    var f = box.querySelector('input'); if (f) setTimeout(function () { try { f.focus(); } catch (x) {} }, 30);
+    return m;
+  }
+  function confirmBox(title, lead, okText, danger) {
+    return new Promise(function (res) {
+      var m; var ok = el('button', { cls: 'btn sm ' + (danger ? 'bad' : 'pri'), type: 'button', text: okText || '확인', on: { click: function () { m.remove(); res(true); } } });
+      var no = el('button', { cls: 'btn sm', type: 'button', text: '취소', on: { click: function () { m.remove(); res(false); } } });
+      m = modal(title, lead, null, [no, ok]);
+    });
+  }
+  function staffDialog(x) {
+    var isNew = !x, cur = (x && x.roles) || [];
+    var em = isNew ? el('input', { cls: 'inp', type: 'text', placeholder: '아이디 (예: kim → kim@' + STAFF_DOMAIN + ')' }) : null;
+    var nm = el('input', { cls: 'inp', type: 'text', maxlength: '60', placeholder: '이름', value: x ? x.name || '' : '' });
+    var pos = el('input', { cls: 'inp', type: 'text', maxlength: '40', placeholder: '직책 (선택)', value: x ? x.position || '' : '' });
+    var picks = el('div', { cls: 'rolepick' }, ROLE_ORDER.map(function (r) {
+      var cb = el('input', { type: 'checkbox', value: r }); cb.checked = cur.indexOf(r) >= 0;
+      if (x && x.email === OWNER_EMAIL) cb.disabled = true;
+      return el('label', null, cb, el('div', null, el('b', { text: ROLES[r].name }), el('small', { text: ROLES[r].desc })));
+    }));
+    var err = el('div', { cls: 'err' });
+    var save = el('button', { cls: 'btn pri sm', type: 'button', text: isNew ? '추가' : '저장' });
+    var m = modal(isNew ? '직원 추가' : '역할 바꾸기 — ' + (x.name || x.email), isNew ? '회사 메일(@' + STAFF_DOMAIN + ')로 계정을 만들고 비밀번호 설정 메일을 보냅니다.' : null,
+      el('div', null, em ? el('label', { cls: 'fld' }, el('span', { text: '회사 메일' }), em) : null, el('label', { cls: 'fld' }, el('span', { text: '이름' }), nm), el('label', { cls: 'fld' }, el('span', { text: '직책' }), pos),
+        el('div', { style: 'font-size:12px;color:var(--sub);margin:4px 0 6px', text: '역할 (여러 개 고를 수 있음)' }), picks, err),
+      [el('button', { cls: 'btn sm', type: 'button', text: '취소', on: { click: function () { m.remove(); } } }), save]);
+    save.addEventListener('click', function () {
+      var roles = Array.prototype.map.call(picks.querySelectorAll('input:checked'), function (c) { return c.value; });
+      var email = isNew ? normEmail(em.value) : x.email;
+      if (!email || email.indexOf('@') < 0) { err.textContent = '회사 메일을 넣으세요.'; return; }
+      if (isNew && email.split('@')[1] !== STAFF_DOMAIN) { err.textContent = '새 직원은 회사 메일(@' + STAFF_DOMAIN + ')만 만들 수 있습니다.'; return; }
+      if (!roles.length) { err.textContent = '역할을 하나 이상 고르세요.'; return; }
+      if (roles.indexOf('owner') >= 0 && (!x || x.roles.indexOf('owner') < 0)) { if (!window.confirm('대표 역할은 모든 메뉴와 직원·PC 관리까지 할 수 있습니다. 정말 줄까요?')) return; }
+      busy(save, true, '저장하는 중…'); err.textContent = '';
+      call('setAdminAccount', { email: email, name: nm.value.trim(), position: pos.value.trim(), role: x ? x.role || '' : '', roles: roles, active: x ? x.active : true, create: isNew })
+        .then(function (r) {
+          if (isNew && r && r.created) { var f = FB(); return f.F.sendPasswordResetEmail(f.A, email).then(function () { toast(email + ' 계정을 만들고 비밀번호 설정 메일을 보냈습니다.'); }, function () { toast('계정은 만들었지만 메일을 보내지 못했습니다 — [비밀번호 메일] 로 다시 보내세요.'); }); }
+          toast('저장했습니다.');
+        }).then(function () { m.remove(); renderStaff($('#v-staff')); })
+        .catch(function (e) { busy(save, false); err.textContent = msgOf(e); });
+    });
+  }
+  function staffActive(x, on, v) {
+    confirmBox(on ? '다시 사용하게 할까요?' : '이 직원을 중지할까요?', (x.name || x.email) + (on ? ' — 다시 로그인할 수 있게 됩니다.' : ' — 바로 데이터 접근이 막히고 프로그램에서 로그아웃됩니다.'), on ? '재개' : '중지', !on).then(function (ok) {
+      if (!ok) return;
+      call('setAdminAccount', { email: x.email, name: x.name || '', position: x.position || '', role: x.role || '', roles: x.roles || [], active: on })
+        .then(function () { toast(on ? '재개했습니다.' : '중지했습니다.'); renderStaff(v); }).catch(function (e) { toast(msgOf(e)); });
+    });
+  }
+  function staffMfaReset(x, v) {
+    confirmBox('OTP 를 초기화할까요?', (x.name || x.email) + ' — 휴대폰을 잃어버렸거나 바꿨을 때만. 다음 로그인 때 새 휴대폰으로 다시 등록합니다.', '초기화', true).then(function (ok) {
+      if (!ok) return;
+      call('resetStaffMfa', { email: x.email }).then(function () { toast('초기화했습니다.'); renderStaff(v); }).catch(function (e) { toast(msgOf(e)); });
+    });
+  }
+  function staffResetMail(x) {
+    var f = FB(); f.F.sendPasswordResetEmail(f.A, x.email).then(function () { toast(x.email + ' 로 비밀번호 설정 메일을 보냈습니다.'); }).catch(function (e) { toast(msgOf(e)); });
+  }
+
+  /* ── 대표: PC 승인 ── */
+  var ST_NAME = { active: '사용 중', pending: '승인 대기', revoked: '해제됨' };
+  function renderPcs(v) {
+    var pad = clear(v).appendChild(el('div', { cls: 'pad' }));
+    pad.appendChild(pageHead('PC 승인', '관리 프로그램을 쓸 수 있는 PC와 현장 태블릿 목록입니다. 승인된 기기에서만 로그인할 수 있습니다.'));
+    pad.appendChild(el('div', { cls: 'toolbar' }, el('button', { cls: 'btn sm', type: 'button', text: '다시 불러오기', on: { click: function () { renderPcs(v); } } }),
+      el('span', { style: 'color:var(--mute);font-size:12.5px', text: '직원이 새 PC나 태블릿에서 로그인하면 여기 [승인 대기]로 뜹니다.' })));
+    var holder = pad.appendChild(el('div', { cls: 'card' }, el('div', { cls: 'empty' }, el('span', { cls: 'spin' }), ' 불러오는 중…')));
+    refreshOverview().then(function (o) {
+      var t = el('table', { cls: 'tbl' }, el('thead', null, el('tr', null, ['기기', '상태', '열쇠', '요청 · 승인', '마지막 사용', ''].map(function (h) { return el('th', { text: h }); }))));
+      var tbd = el('tbody'); t.appendChild(tbd);
+      (o.devices || []).forEach(function (d) {
+        var mine = S.session && S.dev && d.dev === S.dev.deviceId;
+        tbd.appendChild(el('tr', null,
+          el('td', null, el('b', { text: d.name || d.pcName || (d.kind === 'tablet' ? '태블릿' : 'PC') }), d.kind === 'tablet' ? el('span', { cls: 'chip field', text: '태블릿', style: 'margin-left:6px' }) : null, mine ? el('span', { cls: 'chip owner', text: '지금 이 PC', style: 'margin-left:6px' }) : null,
+            el('span', { cls: 'sub', text: (d.pcName || '') + (d.kind === 'tablet' ? (d.os ? ' · ' + d.os : '') : (d.osUser ? ' · 윈도우 사용자 ' + d.osUser : '')) + ' · 번호 ' + d.dev.slice(0, 8) + '…' })),
+          el('td', null, el('span', { cls: 'chip st-' + d.status, text: ST_NAME[d.status] || d.status })),
+          el('td', { text: d.keyStorage === 'tpm' ? 'TPM 보안칩' : d.keyStorage === 'browser' ? '기기 브라우저' : '소프트웨어' }),
+          el('td', null, el('span', { text: (d.requestedBy || '—').split('@')[0] + ' · ' + fmtTime(d.requestedAtMs) }),
+            el('span', { cls: 'sub', text: d.status === 'revoked' ? '해제: ' + (d.revokedBy || '').split('@')[0] + ' · ' + fmtTime(d.revokedAtMs) : d.approvedAtMs ? '승인: ' + (d.approvedBy || '').split('@')[0] + ' · ' + fmtTime(d.approvedAtMs) : '' })),
+          el('td', null, el('span', { text: ago(d.lastSeenAtMs) }), el('span', { cls: 'sub', text: (d.lastEmail ? d.lastEmail.split('@')[0] : '') + (d.lastIp ? ' · ' + d.lastIp : '') })),
+          el('td', { cls: 'act' },
+            d.status !== 'active' ? el('button', { cls: 'btn sm ok', type: 'button', text: '승인', on: { click: function () { pcApprove(d, v); } } }) : null,
+            el('button', { cls: 'btn sm', type: 'button', text: '이름', on: { click: function () { pcRename(d, v); } } }),
+            d.status === 'active' && !mine ? el('button', { cls: 'btn sm bad', type: 'button', text: '해제', on: { click: function () { pcRevoke(d, v); } } }) : null,
+            d.status !== 'active' ? el('button', { cls: 'btn sm ghost', type: 'button', text: '지우기', on: { click: function () { pcDelete(d, v); } } }) : null)));
+      });
+      if (!(o.devices || []).length) tbd.appendChild(el('tr', null, el('td', { colspan: '6', cls: 'empty', text: '등록된 PC가 없습니다.' })));
+      clear(holder).appendChild(t);
+      pad.appendChild(el('div', { cls: 'note', text: '해제하면 그 기기는 30초 안에 모든 명령이 거부되고, 쓰던 직원은 로그아웃됩니다. 모르는 요청은 승인하지 말고 [지우기]를 누르세요. 태블릿은 \'현장\' 역할이 있는 직원만 등록할 수 있고, 태블릿에서는 차량 현황 · 정비/청소 이동 · 현장 사진만 됩니다.' }));
+    }).catch(function (e) { clear(holder).appendChild(el('div', { cls: 'empty res-bad', text: msgOf(e) })); });
+  }
+  function pcAct(d, action, extra, v, okMsg) {
+    return call('consoleAdmin', Object.assign({ op: 'device', dev: d.dev, action: action }, extra || {})).then(function () { toast(okMsg); renderPcs(v); }).catch(function (e) { toast(msgOf(e)); });
+  }
+  function pcApprove(d, v) {
+    var nm = el('input', { cls: 'inp', type: 'text', maxlength: '40', value: d.name || d.pcName || '' });
+    var m; var ok = el('button', { cls: 'btn pri sm', type: 'button', text: '승인', on: { click: function () { m.remove(); pcAct(d, 'approve', { name: nm.value.trim() }, v, d.kind === 'tablet' ? '승인했습니다. 그 태블릿에서 곧 들어갈 수 있습니다.' : '승인했습니다. 그 PC에서 곧 들어갈 수 있습니다.'); } } });
+    var tab = d.kind === 'tablet';
+    m = modal(tab ? '이 태블릿을 승인할까요?' : '이 PC를 승인할까요?', '요청한 사람: ' + (d.requestedBy || '—') + ' · ' + (tab ? '기기' : 'PC') + ' 번호 앞자리 ' + d.dev.slice(0, 8) + ' — 직원 ' + (tab ? '태블릿' : 'PC') + ' 화면의 번호와 같은지 확인하세요.',
+      el('label', { cls: 'fld' }, el('span', { text: tab ? '태블릿 이름' : 'PC 이름' }), nm), [el('button', { cls: 'btn sm', type: 'button', text: '취소', on: { click: function () { m.remove(); } } }), ok]);
+  }
+  function pcRename(d, v) {
+    var nm = el('input', { cls: 'inp', type: 'text', maxlength: '40', value: d.name || '' });
+    var m; var ok = el('button', { cls: 'btn pri sm', type: 'button', text: '저장', on: { click: function () { m.remove(); pcAct(d, 'rename', { name: nm.value.trim() }, v, '이름을 바꿨습니다.'); } } });
+    m = modal('PC 이름 바꾸기', null, el('label', { cls: 'fld' }, el('span', { text: 'PC 이름' }), nm), [el('button', { cls: 'btn sm', type: 'button', text: '취소', on: { click: function () { m.remove(); } } }), ok]);
+  }
+  function pcRevoke(d, v) { var tab = d.kind === 'tablet'; confirmBox(tab ? '이 태블릿을 해제할까요?' : '이 PC를 해제할까요?', (d.name || d.pcName) + ' — 바로 사용이 막히고, ' + (tab ? '이 태블릿을' : '이 PC를') + ' 쓰던 직원은 로그아웃됩니다.', '해제', true).then(function (ok) { if (ok) pcAct(d, 'revoke', null, v, '해제했습니다.'); }); }
+  function pcDelete(d, v) { confirmBox('목록에서 지울까요?', (d.name || d.pcName) + ' — 다시 쓰려면 그 ' + (d.kind === 'tablet' ? '태블릿' : 'PC') + '에서 새로 등록을 요청해야 합니다.', '지우기', true).then(function (ok) { if (ok) pcAct(d, 'delete', null, v, '지웠습니다.'); }); }
+
+  /* ── 대표: 작업 기록 ── */
+  var ACT_NAME = {
+    'console.session': '프로그램 로그인', 'console.enroll': 'PC 등록 요청', consoleAdmin: 'PC 관리', setAdminAccount: '직원 · 역할 변경', resetStaffMfa: 'OTP 초기화',
+    staffCommand: '차량 명령', staffMove: '차량 이동 기록', staffReturn: '강제 반납', staffSwapCar: '차량 변경', staffCharge: '추가 요금 · 미납', cancelReservation: '예약 취소 · 환불',
+    staffRevealPii: '개인정보 열람', staffListCustomers: '회원 목록 보기', staffAudit: '접속 · 내보내기', bizDecide: '비즈 승인 · 거절', bizAdminList: '비즈 목록', bizAdminGet: '비즈 상세',
+    bizAdminCompany: '비즈 회사 관리', boardPairCreate: '현황판 연결', boardKeys: '현황판 키', deleteAccount: '회원 탈퇴 처리', myDeviceStatus: '차량 상태 보기', issueCommand: '고객 명령(본인 예약)'
+  };
+  var RES_NAME = { ok: '성공', login: '로그인', renew: '연장', 'permission-denied': '거부', 'failed-precondition': '조건 안 맞음', 'invalid-argument': '잘못된 값', 'not-found': '없음', 'bad-signature': '위조 서명', unauthenticated: '로그인 필요', error: '오류', pending: '승인 대기', active: '바로 승인', 'resource-exhausted': '횟수 초과' };
+  var KEY_NAME = { type: '명령', value: '값', deviceId: '차량 기기', bookNo: '예약번호', carId: '차량', col: '종류', debtId: '미납', action: '처리', kind: '구분', op: '작업', email: '직원', roles: '역할', active: '사용', page: '화면', count: '건수', reason: '사유', amount: '금액', refundPct: '환불률', id: '번호' };
+  var PCNAME = {};
+  function renderAudit(v) {
+    PCNAME = {}; ((S.overview && S.overview.devices) || []).forEach(function (d) { PCNAME[d.dev] = d.name || d.pcName || ''; });
+    var pad = clear(v).appendChild(el('div', { cls: 'pad' }));
+    pad.appendChild(pageHead('작업 기록', '직원이 서버 기능을 부른 기록입니다 — 누가 · 언제 · 어느 PC에서 · 무엇을 · 결과.'));
+    var who = el('input', { cls: 'inp', type: 'text', placeholder: '사람 (이메일)' });
+    var what = el('select', { cls: 'inp' }, el('option', { value: '', text: '모든 작업' }), Object.keys(ACT_NAME).map(function (k) { return el('option', { value: k, text: ACT_NAME[k] }); }));
+    var holder = el('div', { cls: 'card' });
+    var more = el('button', { cls: 'btn sm hide', type: 'button', text: '더 보기' });
+    var rows = [], next = 0;
+    function load(reset) {
+      if (reset) { rows = []; next = 0; clear(holder).appendChild(el('div', { cls: 'empty' }, el('span', { cls: 'spin' }), ' 불러오는 중…')); }
+      busy(more, true, '불러오는 중…');
+      call('consoleAdmin', { op: 'audit', limit: 150, before: next || 0, email: normEmail(who.value) || '', action: what.value }).then(function (r) {
+        rows = rows.concat(r.rows || []); next = r.next || 0; draw(); busy(more, false); more.classList.toggle('hide', !next);
+      }).catch(function (e) { busy(more, false); clear(holder).appendChild(el('div', { cls: 'empty res-bad', text: msgOf(e) })); });
+    }
+    function draw() {
+      var t = el('table', { cls: 'tbl' }, el('thead', null, el('tr', null, ['시각', '사람', '작업', '결과', '대상 · 내용', 'PC · IP'].map(function (h) { return el('th', { text: h }); }))));
+      var tbd = el('tbody'); t.appendChild(tbd);
+      rows.forEach(function (x) {
+        var r = x.result || '', good = /^(ok|login|renew|active|pending)$/.test(r);
+        var isCon = x.console || /^console\./.test(x.action);
+        var dev = x.dev || (/^console\./.test(x.action) ? x.target : '');
+        var kv = el('div', { cls: 'kv' }, Object.keys(x.data || {}).filter(function (k) { return !(k === 'deviceId' && x.data[k] === dev) && k !== 'dev'; }).map(function (k) { return el('span', { text: (KEY_NAME[k] || k) + ': ' + x.data[k] }); }));
+        if (x.target && x.target !== dev) kv.insertBefore(el('span', { text: '대상: ' + x.target.slice(0, 12) }), kv.firstChild);
+        tbd.appendChild(el('tr', null, el('td', { text: fmtTime(x.atMs) }), el('td', { text: (x.email || '—').split('@')[0] }), el('td', { text: ACT_NAME[x.action] || x.action }),
+          el('td', null, el('span', { cls: good ? 'res-ok' : 'res-bad', text: RES_NAME[r] || r }), x.msg ? el('span', { cls: 'sub', text: x.msg.slice(0, 60) }) : null),
+          el('td', null, kv), el('td', null, el('span', { text: isCon ? 'CARO 관리' + (PCNAME[dev] ? ' · ' + PCNAME[dev] : '') : '웹(크롬)' }), el('span', { cls: 'sub', text: (dev ? dev.slice(0, 8) + '… · ' : '') + (x.ip || '') }))));
+      });
+      if (!rows.length) tbd.appendChild(el('tr', null, el('td', { colspan: '6', cls: 'empty', text: '기록이 없습니다.' })));
+      clear(holder).appendChild(t);
+    }
+    pad.appendChild(el('div', { cls: 'toolbar' }, who, what, el('button', { cls: 'btn sm pri', type: 'button', text: '찾기', on: { click: function () { load(true); } } })));
+    pad.appendChild(holder); pad.appendChild(el('div', { style: 'margin-top:10px' }, more));
+    pad.appendChild(el('div', { cls: 'note', text: '서버 기능을 부른 모든 직원 작업(성공 · 거부)이 남습니다. 화면에서 직접 고친 차량 · 요금 · 공지 등은 다음 단계에서 함께 남깁니다.' }));
+    more.addEventListener('click', function () { load(false); });
+    who.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(true); });
+    load(true);
+  }
+
+  /* ───────── 찾기 (Ctrl + K) — 메뉴 · 차량 · 예약번호 ───────── */
+  function searchFind(q) {
+    q = String(q || '').trim().toLowerCase(); var qs = q.replace(/\s+/g, ''), out = [];
+    function hit(h) { h = h.toLowerCase(); return h.indexOf(q) >= 0 || h.replace(/\s+/g, '').indexOf(qs) >= 0; }
+    visibleMenu().forEach(function (g) { g.items.forEach(function (it) {
+      if (!q || hit(it.label + ' ' + (it.desc || '') + ' ' + (g.g || ''))) out.push({ kind: '메뉴', icon: it.icon, title: it.label, sub: (g.g ? g.g + ' · ' : '') + (it.desc || '홈 화면'), run: function () { go(it.id); } });
+    }); });
+    if (!q) return out.slice(0, 12);
+    var carGo = canGo('live') ? 'live' : canGo('cars') ? 'cars' : canGo('resv') ? 'resv' : null;
+    [[D.cars, '차량'], [D.bl, '더 블랙']].forEach(function (p) {
+      (p[0] || []).forEach(function (c) {
+        var nm = carDocName(c), pl = String(c.plate || c.number || '');
+        if (!hit(nm + ' ' + pl + ' ' + c._id)) return;
+        out.push({ kind: p[1], icon: 'car', title: nm, sub: [pl || '번호 없음', c.status || ''].filter(Boolean).join(' · '), run: function () { if (carGo) { go(carGo); toast(nm + (pl ? ' (' + pl + ')' : '') + ' — 이 화면에서 찾으세요.'); } else toast('차량 화면을 볼 수 있는 역할이 아닙니다.'); } });
+      });
+    });
+    if (D.resv && qs.length >= 3) {
+      var now = Date.now();
+      D.resv.forEach(function (d) {
+        var id = String(d._id || ''); if (id.toLowerCase().indexOf(qs) < 0) return;
+        var sMs = toMs(d.startAt || d.startTime || d.start), eMs = toMs(d.endAt || d.endTime || d.end);
+        out.push({ kind: '예약', icon: 'cal', title: '예약 ' + id, sub: resvCar(d) + ' · ' + md(sMs) + ' ~ ' + md(eMs) + ' · ' + (fixedStatus(d) || timeStatus(sMs, eMs, now)), run: function () {
+          go(canGo('resv') ? 'resv' : 'live');
+          try { navigator.clipboard.writeText(id).then(function () { toast('예약번호 ' + id + ' 를 복사했습니다 — 화면의 찾기 칸에 붙여 넣으세요.'); }, function () {}); } catch (e) {}
+        } });
+      });
+    }
+    return out.slice(0, 14);
+  }
+  function openSearch() {
+    if (FIELD) return;
+    if (!S.session || S.locked || $('#pal') || $('.modal')) return;
+    var inp = el('input', { type: 'text', placeholder: '메뉴 · 차량 이름이나 번호 · 예약번호', spellcheck: 'false', autocomplete: 'off', 'aria-label': '찾기' });
+    var list = el('div', { cls: 'plist' });
+    var pal = el('div', { cls: 'pal', id: 'pal' }, el('div', { cls: 'pbox', role: 'dialog', 'aria-label': '찾기' }, el('div', { cls: 'phead' }, icon('search'), inp, el('kbd', { text: 'Esc' })), list, el('div', { cls: 'pfoot', text: '↑ ↓ 고르기 · Enter 열기 · Esc 닫기 — 고객 이름 · 전화번호는 찾지 않습니다' })));
+    var res = [], sel = 0;
+    function close() { pal.remove(); }
+    function mark() { Array.prototype.forEach.call(list.querySelectorAll('.pit'), function (b, i) { b.classList.toggle('on', i === sel); if (i === sel) b.scrollIntoView({ block: 'nearest' }); }); }
+    function draw() {
+      res = searchFind(inp.value); sel = Math.min(sel, Math.max(0, res.length - 1)); clear(list);
+      if (!res.length) { list.appendChild(el('div', { cls: 'pempty', text: '찾은 것이 없습니다.' })); return; }
+      res.forEach(function (r, i) {
+        var b = el('button', { cls: 'pit' + (i === sel ? ' on' : ''), type: 'button' }, icon(r.icon), el('div', { cls: 'tx' }, el('b', { text: r.title }), r.sub ? el('small', { text: r.sub }) : null), el('span', { cls: 'kind', text: r.kind }));
+        b.addEventListener('click', function () { close(); r.run(); });
+        b.addEventListener('mousemove', function () { if (sel !== i) { sel = i; mark(); } });
+        list.appendChild(b);
+      });
+    }
+    inp.addEventListener('input', function () { sel = 0; draw(); });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (res.length) { sel = (sel + 1) % res.length; mark(); } }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (res.length) { sel = (sel - 1 + res.length) % res.length; mark(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); var r = res[sel]; if (r) { close(); r.run(); } }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    pal.addEventListener('mousedown', function (e) { if (e.target === pal) close(); });
+    document.body.appendChild(pal); draw(); setTimeout(function () { try { inp.focus(); } catch (e) {} }, 20);
+  }
+  $('#btnSearch').addEventListener('click', openSearch);
+  document.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openSearch(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'F11') { e.preventDefault(); fullToggle(); } });
+  (function () { var b = $('#btnFull'); if (b) b.addEventListener('click', fullToggle); })();
+
+  /* ═════════════ 태블릿 현장 화면 (FIELD) ═════════════
+     · 처음 한 번 : 비밀번호 + OTP → 대표가 태블릿 승인 → 지문 · 얼굴(패스키) 등록
+     · 그 뒤 : 10분 동안 안 쓰거나 다시 열면 잠금 → 지문 · 얼굴로 열기
+       (서버가 패스키 서명과 이 기기 열쇠 서명을 둘 다 확인하고 새 세션을 준다)
+     · 보는 것 : 차량 현황(현황판과 같은 자료 · 고객 이름 없음 · 대여 중인 차는 위치 숨김) · 정비/청소 이동 시작 · 끝 · 현장 사진
+     · 서버는 태블릿 세션에서 이 기능들만 받는다(TAB_FNS) */
+  var NO_FIELD = "이 계정에는 '현장' 역할이 없습니다 — 대표에게 [직원·역할]에서 '현장'을 켜 달라고 하세요.";
+  var FD = { v: null, sk: null, feed: null, at: 0, t: null, busy: false, err: '', filter: 'all', q: '', open: null, detail: null, kind: 'before', sheet: null, upBusy: false };
+  var FL = { prep: null, t: null };
+  var FCLS = { ok: 'ok', bad: 'bad', warn: 'warn', use: 'info', gold: 'staff', idle: 'idle' };
+  var PH_KIND = [['before', '청소 전'], ['after', '청소 후'], ['maint', '정비'], ['damage', '손상'], ['etc', '기타']];
+  var FILTERS = [['all', '전체'], ['wait', '대기'], ['rent', '대여 중'], ['staff', '정비 · 청소'], ['need', '확인'], ['off', '끊김 · 미연결']];
+
+  /* 다시 연 태블릿 : 방금(10분 안) 쓰던 것이면 이어서, 아니면 잠금 화면 */
+  function fieldReopen(c) {
+    gate('잠금 확인', null, el('div', null, pcBox(), el('div', { cls: 'gload' }, el('span', { cls: 'spin' }), ' 확인 중…')));
+    call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) {
+      S.acct = h;
+      if (!h.field) { failToLogin({ message: NO_FIELD }); return; }
+      if (h.status !== 'active') { failToLogin({ message: (h.status === 'revoked' ? '대표가 이 태블릿을 해제했습니다. ' : '') + '다시 로그인하세요.' }); return; }
+      if (Number(c.sx || 0) > Date.now() + 30000 && Date.now() - fieldSeen() < LOCK_MIN * 60000) { openSession(h, false); return; }
+      fieldLock(true);
+    }).catch(function (e) { failToLogin(e); });
+  }
+
+  /* 잠금 화면 — 지문 · 얼굴(패스키)이 있으면 그것으로, 없으면 비밀번호로 */
+  function fieldLock(atBoot, msg) {
+    var old = $('#lock'); if (old) { if (S.locked) return; old.remove(); }
+    if (!atBoot && !S.session) return;
+    S.locked = true; fieldPause(); fieldSeen(false); clearTimeout(FL.t); FL.prep = null;
+    Array.prototype.forEach.call(document.querySelectorAll('.modal,.fsheet,.flight,#pal'), function (n) { n.remove(); });
+    FD.open = null; FD.detail = null; FD.sheet = null;
+    var a = S.acct || {}, pk = !!a.passkey;
+    var err = el('div', { cls: 'err' }), body;
+    var lk = el('div', { cls: 'lock flock', id: 'lock' });
+    function done(s) { clearTimeout(FL.t); FL.prep = null; fieldUnlocked(s, atBoot, lk); }
+    if (pk) {
+      var go = el('button', { cls: 'btn pri huge', type: 'button', id: 'fpkGo' }, icon('finger'), '지문 · 얼굴로 열기');
+      body = el('div', null, go);
+      var prep = function () {
+        clearTimeout(FL.t);
+        return call('consolePasskey', { op: 'authBegin', deviceId: S.dev.deviceId }).then(function (b) {
+          FL.prep = { b: b, at: Date.now() };
+          FL.t = setTimeout(function () { if (lk.isConnected) prep().catch(function () {}); }, 90000);   // 1회용 값은 2분 — 미리 받아 둬야 누르자마자 지문 창이 뜬다
+          return FL.prep;
+        });
+      };
+      prep().catch(function (e) { err.textContent = pkErr(e); if (/no-passkey/.test(String(e && e.message))) { go.disabled = true; a.passkey = false; } });
+      go.addEventListener('click', function () {
+        err.textContent = ''; busy(go, true, '지문 · 얼굴 확인 중…');
+        var uid = (FB().A.currentUser || {}).uid;
+        var p0 = FL.prep && Date.now() - FL.prep.at < 100000 ? Promise.resolve(FL.prep) : prep();
+        p0.then(function (pp) {
+          FL.prep = null; clearTimeout(FL.t);
+          var b = pp.b, o = b.publicKey;
+          return navigator.credentials.get({ publicKey: { challenge: b64ud(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification || 'required',
+            allowCredentials: (o.allowCredentials || []).map(function (x) { return { type: 'public-key', id: b64ud(x.id), transports: x.transports }; }) } }).then(function (cr) {
+            if (!cr) throw new Error('지문 · 얼굴 확인을 취소했습니다.');
+            return Host.sign('unlock|' + b.nonce + '|' + S.dev.deviceId + '|' + uid).then(function (sig) {
+              return call('consolePasskey', { op: 'authFinish', deviceId: S.dev.deviceId, chId: b.chId, nonce: b.nonce, sig: sig,
+                credential: { id: cr.id, type: cr.type, response: { clientDataJSON: b64u(cr.response.clientDataJSON), authenticatorData: b64u(cr.response.authenticatorData), signature: b64u(cr.response.signature) } } });
+            });
+          });
+        }).then(function (s) { var f = FB(); return f.F.signInWithCustomToken(f.A, s.token).then(function () { return s; }); })
+          .then(done)
+          .catch(function (e) { busy(go, false); err.textContent = pkErr(e); if (/no-passkey/.test(String(e && e.message))) { go.disabled = true; a.passkey = false; return; } prep().catch(function () {}); });
+      });
+    } else {
+      var pw = el('input', { cls: 'inp', type: 'password', autocomplete: 'current-password', placeholder: '비밀번호' });
+      var go2 = el('button', { cls: 'btn pri full', type: 'button', text: '잠금 풀기' });
+      body = el('div', null, pw, el('div', { style: 'height:12px' }), go2);
+      var tries = 0, waitUntil = 0;
+      var submit = function () {
+        if (Date.now() < waitUntil) { err.textContent = Math.ceil((waitUntil - Date.now()) / 1000) + '초 뒤에 다시 하세요.'; return; }
+        if (!pw.value) { err.textContent = '비밀번호를 넣으세요.'; return; }
+        var f = FB(), u = f.A.currentUser; if (!u) { logout(); return; }
+        busy(go2, true, '확인 중…');
+        /* 비밀번호만 확인한다 — OTP 가 걸린 계정은 '2단계 필요' 오류가 나면 비밀번호가 맞은 것 */
+        f.F.reauthenticateWithCredential(u, f.F.EmailAuthProvider.credential(u.email || a.email, pw.value)).then(function () {
+          pw.value = ''; busy(go2, false); hardLock('보안을 위해 다시 로그인하세요.');
+        }).catch(function (e) {
+          busy(go2, false); pw.value = '';
+          if (e && e.code === 'auth/multi-factor-auth-required') {
+            tries = 0;
+            if (!atBoot && S.session) { done(null); return; }
+            busy(go2, true, '세션 여는 중…');   // 다시 연 경우 : 기기 서명으로 세션 이어 받기 (OTP 로그인 뒤 12시간 안)
+            call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) { S.acct = Object.assign({}, S.acct || {}, h); lk.remove(); S.locked = false; return openSession(h, false); })
+              .catch(function (x) { busy(go2, false); err.textContent = msgOf(x); });
+            return;
+          }
+          tries++; err.textContent = msgOf(e);
+          if (tries >= 5) { tries = 0; waitUntil = Date.now() + 30000; err.textContent = '5번 틀렸습니다. 30초 뒤에 다시 하세요.'; }
+        });
+      };
+      go2.addEventListener('click', submit);
+      pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+      setTimeout(function () { try { pw.focus(); } catch (e) {} }, 30);
+    }
+    var lead = msg || (atBoot ? 'CARO 현장을 다시 열었습니다.' : LOCK_MIN + '분 동안 쓰지 않아 잠갔습니다.');
+    lk.appendChild(el('div', { cls: 'gcard' },
+      el('div', { cls: 'lhd' }, icon('lock'), el('div', null, el('b', { text: '화면 잠김' }), el('small', { text: (a.name ? a.name + ' · ' : '') + (a.email || '') }))),
+      el('p', { cls: 'fll', text: lead + (pk ? ' 지문이나 얼굴 인식으로 여세요.' : ' 비밀번호를 넣으세요.') }),
+      body, err,
+      linkBtn(pk ? '비밀번호와 OTP 로 다시 로그인' : '로그아웃', function () { logout(); })));
+    document.body.appendChild(lk);
+  }
+  function fieldUnlocked(s, atBoot, lk) {
+    if (s) {
+      S.session = s; S.acct = Object.assign({}, S.acct || {}, { roles: s.roles, superAdmin: s.superAdmin, name: s.name, email: s.email, passkey: true });
+      scheduleRenew(s.renewAfterMs);
+    }
+    S.locked = false; S.idleAt = Date.now(); fieldSeen(true);
+    if (lk) lk.remove();
+    if (atBoot || !S.fieldOn) enterField(); else { renderWho(); fieldPkBtn(); fieldPoll(); }
+  }
+
+  /* 지문 · 얼굴(패스키) 등록 · 지우기 */
+  function pkAvail() {
+    try {
+      if (!window.PublicKeyCredential || !navigator.credentials || typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') return Promise.resolve(false);
+      return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+  function pkCreate(b) {
+    var o = b.publicKey;
+    return navigator.credentials.create({ publicKey: { challenge: b64ud(o.challenge), rp: o.rp, user: { id: b64ud(o.user.id), name: o.user.name, displayName: o.user.displayName },
+      pubKeyCredParams: o.pubKeyCredParams, timeout: o.timeout, attestation: o.attestation || 'none', authenticatorSelection: o.authenticatorSelection,
+      excludeCredentials: (o.excludeCredentials || []).map(function (x) { return { type: 'public-key', id: b64ud(x.id) }; }) } }).then(function (cr) {
+      if (!cr) throw new Error('등록을 취소했습니다.');
+      return call('consolePasskey', { op: 'regFinish', deviceId: S.dev.deviceId, chId: b.chId,
+        credential: { id: cr.id, type: cr.type, response: { clientDataJSON: b64u(cr.response.clientDataJSON), attestationObject: b64u(cr.response.attestationObject) } } });
+    });
+  }
+  function pkErr(e) {
+    var n = e && e.name, m = String((e && e.message) || '');
+    if (n === 'NotAllowedError' || n === 'AbortError') return '지문 · 얼굴 확인이 취소되었거나 시간이 지났습니다. 다시 눌러 주세요.';
+    if (n === 'InvalidStateError') return '이 태블릿에는 이미 등록되어 있습니다.';
+    if (n === 'NotSupportedError' || n === 'SecurityError') return '이 브라우저에서는 지문 · 얼굴 인식을 쓸 수 없습니다.';
+    if (/no-passkey/.test(m)) return '이 태블릿에 등록된 지문 · 얼굴이 없습니다 — 아래 [비밀번호와 OTP 로 다시 로그인]을 누르세요.';
+    return msgOf(e);
+  }
+  function fieldPkBtn() {
+    var b = $('#btnPk');
+    if (!b) {
+      b = el('button', { cls: 'ib', id: 'btnPk', type: 'button' }, icon('finger'));
+      var lock = $('#btnLock'); if (lock && lock.parentNode) lock.parentNode.insertBefore(b, lock);
+      b.addEventListener('click', fieldPkMenu);
+    }
+    var on = !!(S.acct && S.acct.passkey);
+    b.classList.toggle('on', on); b.title = on ? '지문 · 얼굴 잠금 풀기 — 등록됨' : '지문 · 얼굴 잠금 풀기 등록'; b.setAttribute('aria-label', b.title);
+  }
+  function fieldPkMenu() {
+    if (!(S.acct && S.acct.passkey)) { fieldOfferPasskey(true); return; }
+    var m, del = el('button', { cls: 'btn sm bad', type: 'button', text: '등록 지우기' });
+    var cl = el('button', { cls: 'btn sm', type: 'button', text: '닫기', on: { click: function () { m.remove(); } } });
+    m = modal('지문 · 얼굴 잠금 풀기', '이 태블릿에 등록되어 있습니다. 잠기면 지문이나 얼굴 인식으로 엽니다. 다른 직원에게 이 태블릿을 넘길 때는 지우세요.', null, [cl, del]);
+    del.addEventListener('click', function () {
+      busy(del, true, '지우는 중…');
+      call('consolePasskey', { op: 'remove', deviceId: S.dev.deviceId }).then(function () { m.remove(); S.acct.passkey = false; try { sessionStorage.setItem('caro_pk_later', '1'); } catch (e) {} fieldPkBtn(); toast('지웠습니다 — 다음 잠금부터는 비밀번호로 엽니다.'); })
+        .catch(function (e) { busy(del, false); toast(msgOf(e)); });
+    });
+  }
+  function fieldOfferPasskey(force) {
+    if (!S.session || S.locked || !S.fieldOn) return;
+    if (!force && S.acct && S.acct.passkey) return;
+    if (!force) { try { if (sessionStorage.getItem('caro_pk_later') === '1') return; } catch (e) {} }
+    pkAvail().then(function (ok) {
+      if (!S.session || S.locked) return;
+      if (!force && (($('.modal')) || (S.acct && S.acct.passkey))) return;   // 다른 창이 떠 있거나 그사이 등록됐으면 묻지 않는다
+      if (!ok) { if (force) toast('이 기기에서는 지문 · 얼굴 인식을 쓸 수 없습니다 — 기기 설정에서 화면 잠금과 지문 · 얼굴 인식을 먼저 켜세요.'); return; }
+      var prep = null, err = el('div', { cls: 'err' });
+      var go = el('button', { cls: 'btn pri sm', type: 'button', id: 'fpkReg' }, icon('finger'), '지금 등록');
+      var later = el('button', { cls: 'btn sm', type: 'button', text: '나중에' });
+      var m = modal('지문 · 얼굴로 잠금 풀기', LOCK_MIN + '분 동안 쓰지 않으면 화면이 잠깁니다. 등록하면 비밀번호 · OTP 대신 이 태블릿의 지문이나 얼굴 인식으로 바로 엽니다.',
+        el('div', null, el('div', { cls: 'fpkart' }, icon('finger')), el('div', { cls: 'note', style: 'margin-top:6px', text: '지문 · 얼굴 자료는 태블릿 밖으로 나가지 않습니다. 서버는 등록된 열쇠의 서명만 확인합니다.' }), err), [later, go]);
+      m.id = 'fpkModal';
+      later.addEventListener('click', function () { try { sessionStorage.setItem('caro_pk_later', '1'); } catch (e) {} m.remove(); });
+      var getPrep = function () { return call('consolePasskey', { op: 'regBegin', deviceId: S.dev.deviceId }).then(function (b) { prep = { b: b, at: Date.now() }; return prep; }); };
+      getPrep().catch(function (e) { err.textContent = pkErr(e); });
+      go.addEventListener('click', function () {
+        err.textContent = ''; busy(go, true, '확인 중…');
+        var p0 = prep && Date.now() - prep.at < 100000 ? Promise.resolve(prep) : getPrep();
+        p0.then(function (pp) { prep = null; return pkCreate(pp.b); }).then(function () {
+          m.remove(); S.acct = Object.assign({}, S.acct || {}, { passkey: true }); fieldPkBtn(); toast('등록했습니다 — 다음부터 지문 · 얼굴로 엽니다.');
+        }).catch(function (e) { busy(go, false); err.textContent = pkErr(e); getPrep().catch(function () {}); });
+      });
+    });
+  }
+
+  /* 현장 화면 들어가기 · 자료 받기 */
+  function enterField() {
+    $('#gate').classList.add('hide'); $('#app').classList.remove('hide');
+    document.body.classList.add('field');
+    S.fieldOn = true; S.view = 'field'; fieldSeen(true);
+    $('#title').textContent = '현장'; $('#crumb').textContent = dateKo();
+    $('#sbVer').textContent = 'CARO 현장 · v' + VER;
+    renderWho(); renderFoot(); fieldPkBtn();
+    var main = clear($('#main'));
+    FD.v = el('div', { cls: 'view fview', id: 'v-field' }); main.appendChild(FD.v);
+    FD.sk = null; FD.feed = null; FD.open = null; FD.detail = null; FD.err = ''; FD.sheet = null;
+    fieldDraw(); fieldPoll();
+    setTimeout(function () { fieldOfferPasskey(false); }, 800);
+  }
+  function fieldPoll() {
+    clearTimeout(FD.t);
+    if (!S.session || S.locked || !S.fieldOn || document.hidden) return;
+    if (FD.busy) { FD.t = setTimeout(fieldPoll, 1500); return; }
+    FD.busy = true;
+    var k = FD.open;
+    call('fieldBoard', k ? { car: k } : {}).then(function (r) {
+      FD.err = ''; FD.feed = r; FD.at = Date.now();
+      if (k && FD.open === k) FD.detail = r.detail || null;
+    }, function (e) {
+      FD.err = msgOf(e);
+      if (/permission-denied|unauthenticated/.test(String((e && e.code) || ''))) return 'stop';
+    }).then(function (x) {
+      FD.busy = false;
+      if (x === 'stop') { hardLock(FD.err); return; }
+      if (!S.session || !S.fieldOn) return;
+      fieldDraw(); if (FD.open) fieldSheetUpdate();
+      if (!S.locked) FD.t = setTimeout(fieldPoll, 20000);
+    }).catch(function (e) { FD.busy = false; try { console.error(e); } catch (x) {} });
+  }
+  function fieldPause() { clearTimeout(FD.t); }
+  function fieldStop() {
+    clearTimeout(FD.t); clearTimeout(FL.t); FL.prep = null;
+    S.fieldOn = false; FD.feed = null; FD.open = null; FD.detail = null; FD.sk = null; FD.sheet = null; FD.busy = false;
+    Array.prototype.forEach.call(document.querySelectorAll('.fsheet,.flight,#fpkModal'), function (n) { n.remove(); });
+    document.body.classList.remove('field');
+  }
+
+  /* 목록 */
+  function fieldIn(c, fl) {
+    if (fl === 'wait') return !c.rent && !c.staff && c.st !== 'off' && c.st !== 'none';
+    if (fl === 'rent') return !!c.rent;
+    if (fl === 'staff') return !!c.staff;
+    if (fl === 'need') return c.need > 0;
+    if (fl === 'off') return c.st === 'off' || c.st === 'none';
+    return true;
+  }
+  function fieldGroup(c) { return c.staff ? 0 : (c.st === 'off' || c.st === 'none') ? 3 : c.rent ? 2 : 1; }
+  function fieldCar(k) { var f = FD.feed; if (!f || !k) return null; for (var i = 0; i < (f.cars || []).length; i++) if (f.cars[i].k === k) return f.cars[i]; return null; }
+  function carCol(k) { return String(k || '').charAt(0) === 'B' ? 'bl_cars' : 'cars'; }
+  function carIdOf(k) { return String(k || '').slice(2); }
+  function carTone(c) { return FCLS[c.c] || 'idle'; }
+  function staffName(m) { return m === 'clean' ? '청소 이동' : '정비 이동'; }
+  function floorKo(fl) { if (fl == null || !isFinite(fl)) return ''; var f = Math.round(fl * 2) / 2; return f >= 1 ? '지상 ' + f + '층' : '지하 ' + (1 - f) + '층'; }
+  function agoSec(s) { if (s == null) return '—'; if (s < 60) return '방금'; if (s < 3600) return Math.floor(s / 60) + '분 전'; if (s < 86400) return Math.floor(s / 3600) + '시간 전'; return Math.floor(s / 86400) + '일 전'; }
+  function hh(h) { var m = Math.round(h * 60); return p2(Math.floor(m / 60) % 24) + ':' + p2(m % 60); }
+  function sigBars(n) {
+    var s = el('span', { cls: 'fsig', title: n < 0 ? '신호 세기 모름' : '통신 신호 ' + n + '/4' });
+    for (var i = 1; i <= 4; i++) s.appendChild(el('i', { cls: n >= i ? 'on' : null, style: 'height:' + (3 + i * 2.25) + 'px' }));
+    return s;
+  }
+  function metaChips(c) {
+    var a = [];
+    if (c.vbat != null) a.push(el('span', { cls: 'fchip' + (c.vbat >= 5 && c.vbat < 11.6 ? ' warn' : ''), title: '차 배터리 전압' }, icon('bat'), c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' : '측정 안 됨'));
+    if (c.fuel != null) a.push(el('span', { cls: 'fchip' + (c.fuel <= 15 ? ' warn' : ''), title: '연료' }, icon('fuel'), c.fuel + '%'));
+    if (!c.rent && c.inPark && c.floor != null) a.push(el('span', { cls: 'fchip', title: '주차장 층' }, icon('layers'), floorKo(c.floor)));
+    if (c.st !== 'none') a.push(el('span', { cls: 'fchip', title: '통신 신호' }, sigBars(c.sig)));
+    if (c.age != null && c.st !== 'none') a.push(el('span', { cls: 'fchip mute', title: '마지막 보고' }, icon('clock'), agoSec(c.age)));
+    return a;
+  }
+  function dayBar(c) {
+    var f = FD.feed || {}, h0 = f.h0 || 6, h1 = f.h1 || 24, sp = Math.max(1, h1 - h0), now = f.nowH;
+    var bar = el('div', { cls: 'fbar', title: '오늘 대여 (' + h0 + '시 ~ ' + h1 + '시)' });
+    (c.bars || []).forEach(function (b) {
+      var a = Math.max(h0, b[0]), z = b[1] < 0 ? (now != null ? now : h1) : Math.min(h1, b[1]); if (!(z > a)) return;
+      bar.appendChild(el('i', { cls: 'b-' + b[2], style: 'left:' + ((a - h0) / sp * 100).toFixed(2) + '%;width:' + ((z - a) / sp * 100).toFixed(2) + '%' }));
+    });
+    if (now != null && now >= h0 && now <= h1) bar.appendChild(el('b', { cls: 'now', style: 'left:' + ((now - h0) / sp * 100).toFixed(2) + '%' }));
+    return bar;
+  }
+  function fieldCard(c) {
+    return el('button', { cls: 'fcar c-' + carTone(c), type: 'button', 'data-k': c.k, on: { click: function () { fieldOpen(c.k); } } },
+      el('div', { cls: 'fh' }, el('i', { cls: 'fdot' }), el('div', { cls: 'fn' }, el('b', { text: c.name || '차량' }), el('small', { text: c.plate || ' ' })),
+        c.staff ? el('span', { cls: 'pill staff', text: staffName(c.staff) }) : c.rent ? el('span', { cls: 'pill info', text: '대여 중' }) : null,
+        c.immob ? el('span', { cls: 'pill bad', text: '시동 차단' }) : null),
+      el('div', { cls: 'fm', text: c.main || '' }),
+      el('div', { cls: 'fs', text: c.sub || ' ' }),
+      el('div', { cls: 'fchips' }, metaChips(c)),
+      dayBar(c));
+  }
+  function fieldDraw() {
+    var v = FD.v; if (!v || !S.fieldOn) return;
+    if (!FD.sk) {
+      var q = el('input', { cls: 'inp fq', type: 'search', placeholder: '차 이름 · 번호판으로 찾기', value: FD.q, autocomplete: 'off', enterkeyhint: 'search', 'aria-label': '차 찾기' });
+      q.addEventListener('input', function () { FD.q = q.value; fieldCars(); });
+      FD.sk = { kpi: el('div', { cls: 'fkpis' }), top: el('div', { cls: 'fcols' }), stamp: el('small', { cls: 'fstamp' }), grid: el('div', { cls: 'fgrid', id: 'fGrid' }), q: q };
+      clear(v).appendChild(el('div', { cls: 'fpad' }, FD.sk.kpi, FD.sk.top, el('div', { cls: 'ftool' }, q, FD.sk.stamp), FD.sk.grid));
+    }
+    var f = FD.feed, sk = FD.sk;
+    if (!f) {
+      clear(sk.kpi); clear(sk.top); sk.stamp.textContent = '';
+      clear(sk.grid).appendChild(el('div', { cls: 'card fempty' }, FD.err ? el('span', { cls: 'res-bad', text: FD.err }) : [el('span', { cls: 'spin' }), ' 차량 현황을 불러오는 중…']));
+      return;
+    }
+    var cars = f.cars || [], cnt = {};
+    FILTERS.forEach(function (x) { cnt[x[0]] = cars.filter(function (c) { return fieldIn(c, x[0]); }).length; });
+    clear(sk.kpi);
+    FILTERS.forEach(function (x) {
+      sk.kpi.appendChild(el('button', { cls: 'fkpi' + (FD.filter === x[0] ? ' on' : '') + (x[0] === 'need' && cnt.need ? ' warn' : ''), type: 'button', 'data-f': x[0], 'aria-pressed': FD.filter === x[0] ? 'true' : 'false',
+        on: { click: function () { FD.filter = (FD.filter === x[0] && x[0] !== 'all') ? 'all' : x[0]; fieldDraw(); } } }, el('b', { text: String(cnt[x[0]]) }), el('span', { text: x[1] })));
+    });
+    clear(sk.top);
+    var att = f.att || [], nx = (f.next || []).slice(0, 6);
+    sk.top.appendChild(el('div', { cls: 'fbox' }, el('div', { cls: 'fhd' }, icon('alert'), el('b', { text: '확인할 것' }), el('span', { cls: 'pill ' + (att.length ? 'warn' : 'ok'), text: att.length ? att.length + '건' : '없음' })),
+      att.length ? att.slice(0, 6).map(function (a) {
+        return el('button', { cls: 'frow', type: 'button', on: { click: function () { fieldOpen(a.k); } } }, el('span', { cls: 'pill ' + (a.c === 'bad' ? 'bad' : a.c === 'warn' ? 'warn' : ''), text: a.tag || '' }), el('b', { text: a.title || '' }), el('small', { text: a.metric || '' }), el('span', { cls: 'ft', text: a.text || '' }));
+      }) : el('div', { cls: 'fempty', text: '지금 확인할 차가 없습니다.' })));
+    sk.top.appendChild(el('div', { cls: 'fbox' }, el('div', { cls: 'fhd' }, icon('clock'), el('b', { text: '다음 출발 · 반납' }), el('span', { cls: 'pill', text: '24시간' })),
+      nx.length ? nx.map(function (n) {
+        var car = cars.filter(function (c) { return c.name === n.title; })[0];
+        return el('button', { cls: 'frow' + (n.late ? ' late' : ''), type: 'button', on: { click: function () { if (car) fieldOpen(car.k); } } }, el('span', { cls: 'pill ' + (n.late ? 'warn' : n.kind === 'out' ? 'info' : ''), text: n.late ? '지연' : n.kind === 'out' ? '출발' : '반납' }), el('b', { text: n.title || '' }), el('small', { text: hm(n.t) }), el('span', { cls: 'ft', text: n.sub || '' }));
+      }) : el('div', { cls: 'fempty', text: '24시간 안에 출발 · 반납이 없습니다.' })));
+    sk.stamp.textContent = (FD.err ? '갱신 실패 · ' + FD.err + ' · ' : '') + hm(FD.at) + ' 갱신 · 20초마다';
+    sk.stamp.classList.toggle('bad', !!FD.err);
+    fieldCars();
+  }
+  function fieldCars() {
+    var sk = FD.sk, f = FD.feed; if (!sk || !f) return;
+    var q = String(FD.q || '').toLowerCase().replace(/\s+/g, '');
+    var list = (f.cars || []).filter(function (c) { return fieldIn(c, FD.filter) && (!q || String((c.name || '') + (c.plate || '')).toLowerCase().replace(/\s+/g, '').indexOf(q) >= 0); });
+    list.sort(function (a, b) { return (b.need || 0) - (a.need || 0) || fieldGroup(a) - fieldGroup(b) || String(a.name || '').localeCompare(String(b.name || ''), 'ko'); });
+    clear(sk.grid);
+    if (!list.length) { sk.grid.appendChild(el('div', { cls: 'card fempty', text: q ? '찾는 차가 없습니다.' : '이 조건에 맞는 차가 없습니다.' })); return; }
+    list.forEach(function (c) { sk.grid.appendChild(fieldCard(c)); });
+  }
+
+  /* 차 한 대 — 상세 시트 */
+  function fieldOpen(k) {
+    if (!fieldCar(k)) return;
+    FD.open = k; FD.detail = null;
+    fieldSheet(); fieldPoll(); loadPhotos(k);
+  }
+  function fieldClose() { FD.open = null; FD.detail = null; FD.sheet = null; var s = $('#fsheet'); if (s) s.remove(); }
+  function fieldSheet() {
+    var c = fieldCar(FD.open); if (!c) return;
+    var old = $('#fsheet'); if (old) old.remove();
+    var X = FD.sheet = { hd: el('div', { cls: 'fshd' }), info: el('div', { cls: 'fsec' }), map: el('div'), staff: el('div'), today: el('div', { cls: 'fsec' }), photos: el('div', { cls: 'fphs', id: 'fPh' }), up: el('div', { cls: 'fup' }), staffKey: null, mapKey: null };
+    var note = el('input', { cls: 'inp', id: 'fNote', type: 'text', maxlength: '120', placeholder: '메모 (선택) — 예: 뒷좌석 얼룩, 앞 범퍼 긁힘' });
+    var kinds = el('div', { cls: 'fkind', role: 'radiogroup', 'aria-label': '사진 종류' });
+    PH_KIND.forEach(function (p) {
+      var b = el('button', { cls: FD.kind === p[0] ? 'on' : null, type: 'button', role: 'radio', 'data-kind': p[0], 'aria-checked': FD.kind === p[0] ? 'true' : 'false', text: p[1] });
+      b.addEventListener('click', function () { FD.kind = p[0]; Array.prototype.forEach.call(kinds.querySelectorAll('button'), function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on ? 'true' : 'false'); }); });
+      kinds.appendChild(b);
+    });
+    var cam = el('button', { cls: 'btn pri', type: 'button', id: 'fCam' }, icon('camera'), '사진 찍기');
+    var alb = el('button', { cls: 'btn', type: 'button', id: 'fAlb' }, icon('img'), '앨범에서 고르기');
+    var fin = el('input', { type: 'file', accept: 'image/*', cls: 'hide', id: 'fFile' }), fin2 = el('input', { type: 'file', accept: 'image/*', capture: 'environment', cls: 'hide', id: 'fFileCam' });
+    [fin, fin2].forEach(function (i) { i.addEventListener('change', function () { var file = i.files && i.files[0]; if (file) sendPhoto(file); try { i.value = ''; } catch (e) {} }); });
+    cam.addEventListener('click', function () { fin2.click(); });
+    alb.addEventListener('click', function () { fin.click(); });
+    var sh = el('div', { cls: 'fsheet', id: 'fsheet' }, el('div', { cls: 'fsback', on: { click: fieldClose } }),
+      el('section', { cls: 'fsbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': (c.name || '차량') + ' 상세' }, X.hd,
+        el('div', { cls: 'fsb' }, X.info, X.map, X.staff, X.today,
+          el('div', { cls: 'fsec' }, el('h4', null, icon('camera'), '현장 사진'), kinds, note, el('div', { cls: 'fact', style: 'margin-top:10px' }, cam, alb), X.up, X.photos, fin, fin2))));
+    document.body.appendChild(sh);
+    fieldSheetUpdate();
+  }
+  function fieldSheetUpdate() {
+    var X = FD.sheet, c = fieldCar(FD.open); if (!X) return;
+    if (!c) { fieldClose(); return; }
+    clear(X.hd);
+    add(X.hd, [el('i', { cls: 'fdot c-' + carTone(c) }),
+      el('div', null, el('b', { text: c.name || '차량' }), el('small', { text: (c.plate ? c.plate + ' · ' : '') + (c.main || '') })),
+      c.staff ? el('span', { cls: 'pill staff', text: staffName(c.staff) }) : c.rent ? el('span', { cls: 'pill info', text: '대여 중' }) : null,
+      el('button', { cls: 'ib', type: 'button', title: '닫기', 'aria-label': '닫기', id: 'fClose', on: { click: fieldClose } }, icon('x'))]);
+    var cells = [['지금 상태', c.main || '—'], ['자세히', c.sub || '—'],
+      ['차 배터리', c.vbat == null ? '—' : c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' + (c.vbat < 11.6 ? ' · 방전 주의' : '') : '측정 안 됨'],
+      ['연료', c.fuel == null ? '—' : c.fuel + '%'],
+      ['위치', c.rent ? '대여 중 — 표시 안 함' : (c.inPark && c.floor != null ? '주차장 ' + floorKo(c.floor) : (c.lat != null ? '아래 지도 단추' : '기록 없음'))],
+      ['마지막 보고', c.st === 'none' ? '기기 없음' : agoSec(c.age)]];
+    clear(X.info);
+    add(X.info, [el('h4', null, icon('car'), '차량 상태'), el('div', { cls: 'finfo' }, cells.map(function (x) { return el('div', null, el('small', { text: x[0] }), el('b', { text: x[1] })); }))]);
+    if (c.immob) X.info.appendChild(el('div', { cls: 'fnote res-bad', text: '시동 차단이 걸려 있습니다 — 풀기는 관제(PC)에서만 할 수 있습니다.' }));
+    var mk = [c.rent ? 1 : 0, c.lat, c.lng, c.inPark ? c.floor : '', c.live ? 1 : 0].join(',');
+    if (mk !== X.mapKey) { X.mapKey = mk; clear(X.map).appendChild(mapArea(c)); }
+    var sk = [c.staff || '', c.rent ? 1 : 0, c.sub || ''].join(',');
+    if (sk !== X.staffKey) { X.staffKey = sk; clear(X.staff).appendChild(staffArea(c)); }
+    todayArea(X.today, c);
+  }
+  function mapArea(c) {
+    var box = el('div', { cls: 'fsec' }, el('h4', null, icon('map'), '위치'));
+    if (c.rent) { box.appendChild(el('div', { cls: 'fnote', text: '대여 중인 차의 위치는 고객의 위치라서 현장 화면에는 보이지 않습니다. 필요하면 관제에 물어보세요.' })); return box; }
+    if (c.lat == null || c.lng == null) { box.appendChild(el('div', { cls: 'fnote', text: '위치 기록이 없습니다.' })); return box; }
+    var nm = encodeURIComponent(String((c.name || '차량') + (c.plate ? ' ' + c.plate : '')).replace(/[,\/]/g, ' '));
+    var ll = Number(c.lat).toFixed(6) + ',' + Number(c.lng).toFixed(6);
+    box.appendChild(el('div', { cls: 'fact' },
+      el('a', { cls: 'btn', id: 'fMap', href: 'https://map.kakao.com/link/map/' + nm + ',' + ll, target: '_blank', rel: 'noopener noreferrer' }, icon('map'), '카카오맵에서 보기'),
+      el('a', { cls: 'btn', id: 'fRoute', href: 'https://map.kakao.com/link/to/' + nm + ',' + ll, target: '_blank', rel: 'noopener noreferrer' }, icon('route'), '길찾기')));
+    if (c.inPark && c.floor != null) box.appendChild(el('div', { cls: 'fnote', text: '주차장 ' + floorKo(c.floor) + ' — 지하에서는 지도 위치가 입구 쪽으로 보일 수 있습니다.' }));
+    else if (!c.live) box.appendChild(el('div', { cls: 'fnote', text: '위성 신호가 약해 마지막으로 잡힌 위치입니다.' }));
+    return box;
+  }
+  function staffArea(c) {
+    var box = el('div', { cls: 'fsec' }, el('h4', null, icon('wrench'), '정비 · 청소 이동'));
+    if (c.staff) {
+      box.appendChild(el('div', { cls: 'fstaff' }, el('b', { text: staffName(c.staff) + ' 중' }), el('span', { text: c.sub || '' })));
+      box.appendChild(el('div', { cls: 'fact' }, el('button', { cls: 'btn pri', type: 'button', id: 'fStaffOff', on: { click: function () { staffGo(c, 'off'); } } }, icon('check'), '이동 끝내기')));
+      box.appendChild(el('div', { cls: 'fnote', text: '[이동 끝내기]를 눌러야 고객이 다시 빌릴 수 있습니다.' }));
+    } else if (c.rent) {
+      box.appendChild(el('div', { cls: 'fnote', text: '대여 중인 차는 이동을 시작할 수 없습니다. 반납된 뒤에 누르세요.' }));
+    } else {
+      box.appendChild(el('div', { cls: 'fact' },
+        el('button', { cls: 'btn', type: 'button', id: 'fStaffMaint', on: { click: function () { staffGo(c, 'maint'); } } }, icon('wrench'), '정비 이동 시작'),
+        el('button', { cls: 'btn', type: 'button', id: 'fStaffClean', on: { click: function () { staffGo(c, 'clean'); } } }, icon('sparkle'), '청소 이동 시작')));
+      box.appendChild(el('div', { cls: 'fnote', text: '시작하면 끝낼 때까지 이 차는 고객이 빌릴 수 없습니다. 3시간이 넘으면 관제 화면에 확인 알림이 뜹니다.' }));
+    }
+    return box;
+  }
+  function staffGo(c, mode) {
+    var off = mode === 'off';
+    confirmBox(off ? '이동을 끝낼까요?' : staffName(mode) + '을 시작할까요?', (c.name || '차량') + (c.plate ? ' ' + c.plate : '') + (off ? ' — 끝내면 고객이 다시 빌릴 수 있습니다.' : ' — 시작하면 끝낼 때까지 고객 대여가 막힙니다.'), off ? '끝내기' : '시작').then(function (ok) {
+      if (!ok) return;
+      call('staffMove', { col: carCol(c.k), carId: carIdOf(c.k), mode: mode }).then(function (r) {
+        if (off) toast(r && r.rentable === false ? '끝냈습니다 — 원래 점검 중이던 차라 대여는 막힌 채로 둡니다.' : '끝냈습니다 — 이제 고객이 빌릴 수 있습니다.');
+        else toast(staffName(mode) + '을 시작했습니다' + (r && r.nextText ? ' · 다음 예약 ' + r.nextText : '') + '.');
+        fieldPoll();
+      }).catch(function (e) { toast(msgOf(e)); });
+    });
+  }
+  function todayArea(box, c) {
+    var d = FD.detail && FD.detail.k === c.k ? FD.detail : null, f = FD.feed || {};
+    clear(box).appendChild(el('h4', null, icon('cal'), '오늘'));
+    box.appendChild(dayBar(c));
+    box.appendChild(el('div', { cls: 'fbarlbl' }, el('span', { text: (f.h0 || 6) + '시' }), el('span', { text: '회색 끝남 · 파랑 대여 중 · 연파랑 예약 · 주황 지연' }), el('span', { text: (f.h1 || 24) + '시' })));
+    if (c.rent) { box.appendChild(el('div', { cls: 'fnote', text: '대여 중인 차는 오늘 기록을 보이지 않습니다.' })); return; }
+    if (!d) { box.appendChild(el('div', { cls: 'fempty' }, el('span', { cls: 'spin' }), ' 오늘 기록을 불러오는 중…')); return; }
+    if (d.none) { box.appendChild(el('div', { cls: 'fnote', text: '기기가 연결되지 않은 차입니다.' })); return; }
+    box.appendChild(el('div', { cls: 'finfo', style: 'margin-top:10px' }, el('div', null, el('small', { text: '오늘 달린 거리' }), el('b', { text: (d.km != null ? d.km : 0) + 'km' })), el('div', null, el('small', { text: '오늘 주행 시간' }), el('b', { text: durTxt((d.driveMin || 0) * 60000) }))));
+    if ((d.floors || []).length) box.appendChild(el('div', { cls: 'fnote', text: '주차장 층: ' + d.floors.slice(-6).map(function (x) { return hh(x[0]) + ' ' + floorKo(x[1]); }).join(' → ') }));
+    var ev = d.ev || [];
+    box.appendChild(ev.length ? el('div', { cls: 'fevs' }, ev.slice(0, 12).map(function (e) { return el('div', { cls: 'fev' }, el('time', { text: hm(e.t) }), el('span', { cls: 'pill ' + (e.c === 'bad' ? 'bad' : e.c === 'warn' ? 'warn' : e.c === 'ok' ? 'ok' : ''), text: e.tag || '' }), el('span', { text: e.text || '' })); }))
+      : el('div', { cls: 'fnote', text: '오늘 기록된 일이 없습니다.' }));
+  }
+
+  /* 현장 사진 — 태블릿에서 줄여서(긴 변 1600px JPEG) 올리고, 목록은 작은 미리보기로 */
+  function loadPhotos(k) {
+    var X = FD.sheet; if (!X) return;
+    clear(X.photos).appendChild(el('div', { cls: 'fempty' }, el('span', { cls: 'spin' }), ' 사진을 불러오는 중…'));
+    call('fieldPhotos', { k: k }).then(function (r) { if (FD.open !== k || !FD.sheet) return; drawPhotos(r.photos || []); })
+      .catch(function (e) { if (FD.sheet && FD.open === k) clear(FD.sheet.photos).appendChild(el('div', { cls: 'fempty res-bad', text: msgOf(e) })); });
+  }
+  function drawPhotos(list) {
+    var box = clear(FD.sheet.photos);
+    if (!list.length) { box.appendChild(el('div', { cls: 'fempty', text: '아직 올린 사진이 없습니다.' })); return; }
+    list.forEach(function (p) {
+      var th = /^data:image\/jpeg;base64,/.test(String(p.thumb || '')) ? p.thumb : null;
+      box.appendChild(el('button', { cls: 'fph', type: 'button', on: { click: function () { viewPhoto(p); } } },
+        th ? el('img', { src: th, alt: (p.kindName || '사진') + ' ' + md(p.atMs), loading: 'lazy' }) : el('span', { cls: 'fphx' }, icon('img')),
+        el('small', { text: (p.kindName || '사진') + ' · ' + md(p.atMs) + (p.byName ? ' · ' + p.byName : '') })));
+    });
+  }
+  function viewPhoto(p) {
+    var k = FD.open;
+    var img = el('img', { src: /^data:image\/jpeg;base64,/.test(String(p.thumb || '')) ? p.thumb : '', alt: p.kindName || '사진' });
+    var st = el('p', { cls: 'fls', text: '원본을 불러오는 중…' });
+    var lb = el('div', { cls: 'flight', role: 'dialog', 'aria-label': '사진 크게 보기' }, img,
+      el('p', { text: (p.kindName || '사진') + ' · ' + fmtTime(p.atMs) + (p.byName ? ' · ' + p.byName : '') + (p.note ? ' — ' + p.note : '') }), st,
+      el('button', { cls: 'btn', type: 'button', text: '닫기', style: 'margin-top:12px', on: { click: function () { lb.remove(); } } }));
+    lb.addEventListener('click', function (e) { if (e.target === lb || e.target === img) lb.remove(); });
+    document.body.appendChild(lb);
+    call('fieldPhotos', { k: k, id: p.id }).then(function (r) {
+      var x = (r.photos || []).filter(function (y) { return y.id === p.id; })[0];
+      if (x && x.url && /^https:\/\//.test(x.url)) { var big = new Image(); big.onload = function () { img.src = x.url; st.textContent = ''; }; big.onerror = function () { st.textContent = '원본을 불러오지 못했습니다.'; }; big.src = x.url; }
+      else st.textContent = '원본을 불러오지 못했습니다.';
+    }).catch(function (e) { st.textContent = msgOf(e); });
+  }
+  function sendPhoto(file) {
+    var X = FD.sheet, k = FD.open; if (!X || !k) return;
+    if (FD.upBusy) { toast('앞 사진을 올리는 중입니다.'); return; }
+    if (file.type && !/^image\//.test(file.type)) { toast('사진 파일만 올릴 수 있습니다.'); return; }
+    FD.upBusy = true;
+    var kind = FD.kind, nEl = $('#fNote'), note = nEl ? nEl.value.trim() : '';
+    var st = function (m) { clear(X.up); if (m) X.up.appendChild(el('div', { cls: 'fnote' }, el('span', { cls: 'spin' }), ' ' + m)); };
+    st('사진을 줄이는 중…');
+    readImg(file).then(function (img) {
+      return shrinkJpeg(img, 1600, 0.82, 2800000).then(function (big) { return shrinkJpeg(img, 320, 0.72, 85000).then(function (th) { return { big: big, th: th }; }); });
+    }).then(function (p) { st('올리는 중…'); return call('fieldPhoto', { k: k, kind: kind, note: note, jpeg: p.big.slice(p.big.indexOf(',') + 1), thumb: p.th }); })
+      .then(function () { FD.upBusy = false; st(''); toast('사진을 올렸습니다.'); if (nEl && FD.sheet === X) nEl.value = ''; if (FD.open === k) loadPhotos(k); })
+      .catch(function (e) { FD.upBusy = false; st(''); toast(msgOf(e)); });
+  }
+  function readImg(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { res(img); setTimeout(function () { URL.revokeObjectURL(url); }, 3000); };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('사진을 읽지 못했습니다 — 카메라로 찍은 사진(JPEG · PNG · HEIC)만 됩니다.')); };
+      img.src = url;
+    });
+  }
+  function shrinkJpeg(img, max, q, limit) {
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if (!w || !h) return Promise.reject(new Error('사진 크기를 읽지 못했습니다.'));
+    var tries = [[max, q], [max, q - 0.14], [Math.round(max * 0.78), q - 0.24], [Math.round(max * 0.6), 0.45]];
+    for (var i = 0; i < tries.length; i++) {
+      var s = Math.min(1, tries[i][0] / Math.max(w, h)), cw = Math.max(1, Math.round(w * s)), ch = Math.max(1, Math.round(h * s));
+      var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+      var cx = cv.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, cw, ch); cx.drawImage(img, 0, 0, cw, ch);
+      var u = cv.toDataURL('image/jpeg', Math.max(0.3, tries[i][1]));
+      if (u.indexOf('data:image/jpeg;base64,') !== 0) return Promise.reject(new Error('이 브라우저는 사진을 줄일 수 없습니다.'));
+      if (Math.floor((u.length - 23) * 0.75) <= limit) return Promise.resolve(u);
+    }
+    return Promise.reject(new Error('사진이 너무 큽니다.'));
+  }
+  if (FIELD) document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var lb = $('.flight'); if (lb) { lb.remove(); return; }
+    if ($('.modal')) return;
+    if ($('#fsheet')) fieldClose();
+  });
+
+  /* ───────── 자리 비움 잠금 ───────── */
+  var _seenW = 0;
+  function fieldSeen(set) { try { if (set === true) { localStorage.setItem(SEEN_KEY, String(Date.now())); _seenW = Date.now(); return 0; } if (set === false) { localStorage.removeItem(SEEN_KEY); _seenW = 0; return 0; } return Number(localStorage.getItem(SEEN_KEY) || 0); } catch (e) { return 0; } }
+  function touch() { if (!S.locked) { S.idleAt = Date.now(); if (FIELD && S.session && Date.now() - _seenW > 10000) fieldSeen(true); } }
+  if (FIELD) document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { fieldPause(); return; }
+    if (S.session && !S.locked && Date.now() - S.idleAt > LOCK_MIN * 60000) { softLock(); return; }
+    if (S.session && !S.locked && S.fieldOn) fieldPoll(true);
+  });
+  ['pointerdown', 'keydown', 'wheel', 'mousemove', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, touch, { passive: true, capture: true }); });
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.caro === 'admin-activity') touch();
+    if (e.data === 'caro-admin-exit') logout();
+  });
+  setInterval(function () { if (S.session && !S.locked && Date.now() - S.idleAt > LOCK_MIN * 60000) softLock(); }, 15000);
+  function softLock() {
+    if (FIELD) { fieldLock(false); return; }
+    if (S.locked || !S.session) return; S.locked = true;
+    var pal = $('#pal'); if (pal) pal.remove();
+    var a = S.acct || {};
+    var pw = el('input', { cls: 'inp', type: 'password', autocomplete: 'current-password', placeholder: '비밀번호' });
+    var err = el('div', { cls: 'err' });
+    var go = el('button', { cls: 'btn pri full', type: 'button', text: '잠금 풀기' });
+    var tries = 0, waitUntil = 0;
+    var lk = el('div', { cls: 'lock', id: 'lock' }, el('div', { cls: 'gcard' }, el('div', { cls: 'lhd' }, icon('lock'), el('div', null, el('b', { text: '화면 잠김' }), el('small', { text: a.email || '' }))),
+      el('p', { style: 'color:var(--sub);font-size:13px;margin:0 0 16px', text: LOCK_MIN + '분 동안 조작이 없어 잠갔습니다(또는 잠그기 단추). 실시간 수신과 경보는 계속됩니다.' }), pw, el('div', { style: 'height:12px' }), go, err,
+      linkBtn('로그아웃', function () { logout(); })));
+    document.body.appendChild(lk);
+    setTimeout(function () { try { pw.focus(); } catch (e) {} }, 30);
+    function unlock() { S.locked = false; S.idleAt = Date.now(); lk.remove(); }
+    function submit() {
+      if (Date.now() < waitUntil) { err.textContent = Math.ceil((waitUntil - Date.now()) / 1000) + '초 뒤에 다시 하세요.'; return; }
+      if (!pw.value) { err.textContent = '비밀번호를 넣으세요.'; return; }
+      var f = FB(), u = f.A.currentUser; if (!u) { logout(); return; }
+      busy(go, true, '확인 중…');
+      /* 지금 세션은 그대로 두고 비밀번호만 확인한다 — OTP 가 걸린 계정은 '2단계 필요' 오류가 나면 비밀번호가 맞은 것 */
+      f.F.reauthenticateWithCredential(u, f.F.EmailAuthProvider.credential(u.email || a.email, pw.value)).then(function () {
+        pw.value = ''; busy(go, false); hardLock('보안을 위해 다시 로그인하세요.'); lk.remove(); S.locked = false;
+      }).catch(function (e) {
+        busy(go, false); pw.value = '';
+        if (e && e.code === 'auth/multi-factor-auth-required') { tries = 0; unlock(); return; }
+        tries++; err.textContent = msgOf(e);
+        if (tries >= 5) { tries = 0; waitUntil = Date.now() + 30000; err.textContent = '5번 틀렸습니다. 30초 뒤에 다시 하세요.'; }
+      });
+    }
+    go.addEventListener('click', submit);
+    pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+  }
+  $('#btnLock').addEventListener('click', function () { softLock(); });
+  function logout() {
+    var lk = $('#lock'); if (lk) lk.remove(); S.locked = false;
+    hardLock('');
+  }
+  $('#btnLogout').addEventListener('click', function () {
+    confirmBox('로그아웃할까요?', '다시 들어오려면 비밀번호와 OTP 가 필요합니다.', '로그아웃', true).then(function (ok) { if (ok) logout(); });
+  });
+  setInterval(function () { if (S.session) renderFoot(); }, 60000);
+
+  /* ───────── 시작 ───────── */
+  function boot() {
+    if (!Host.ok) { showNoHost(); return; }
+    Promise.all([Host.hello(), waitFirebase()]).then(function (r) {
+      S.dev = r[0];
+      if (!S.dev || !/^[A-Za-z0-9_-]{32}$/.test(String(S.dev.deviceId || '')) || !S.dev.pub) throw new Error(FIELD ? '기기 열쇠를 읽지 못했습니다. 화면을 다시 열어 보세요.' : 'PC 열쇠를 읽지 못했습니다. 프로그램을 다시 켜 보세요.');
+      var gf = $('#gFoot'); if (gf) gf.textContent = FIELD ? '© CARO MOBILITY · 현장 화면 v' + VER : '© CARO MOBILITY · 관리 프로그램' + (S.dev.appVersion ? ' v' + S.dev.appVersion : '') + ' · 화면 v' + VER;
+      var f = FB();
+      /* 프로그램을 새로 켜면 로그인부터(세션 저장 없음). 같은 창 새로고침이면 이어서 확인 */
+      var done = false;
+      f.F.onAuthStateChanged(f.A, function (u) {
+        if (done) { if (!u && S.session) hardLock('로그아웃되었습니다.'); return; }
+        done = true;
+        if (u) afterPassword(); else showLogin();
+      });
+    }).catch(function (e) {
+      gate('시작하지 못했습니다', null, el('div', null, el('div', { cls: 'err', text: msgOf(e) }), el('button', { cls: 'btn full', type: 'button', text: '다시 시도', on: { click: function () { location.reload(); } } })));
+    });
+  }
+  window.CaroConsole = { version: VER, go: go, state: S, renewNow: function () { renew(); }, lockNow: function () { softLock(); }, theme: themeSet, search: openSearch, field: FIELD ? FD : null, fieldPoll: FIELD ? fieldPoll : null };
+  boot();
+})();
