@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.2';
+  var VER = '1.2.3';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -488,7 +488,7 @@
     }).then(function (s) {
       S.session = s; S.acct = Object.assign({}, S.acct || {}, { roles: s.roles, superAdmin: s.superAdmin, name: s.name, email: s.email });
       scheduleRenew(s.renewAfterMs);
-      if (!renew) { if (FIELD) enterField(); else enterApp(); } else renderFoot();
+      if (!renew) { RN.lost = false; RN.dead = 0; RN.unauth = 0; RN.nextAt = 0; if (FIELD) enterField(); else enterApp(); } else renderFoot();
       return s;
     }).catch(function (e) {
       if (renew) throw e;
@@ -501,11 +501,50 @@
     clearTimeout(S.renewT);
     S.renewT = setTimeout(renew, Math.max(60000, ms || 45 * 60000));
   }
+  /* ★[1.2.3] 노트북이 잠들었다 깨면 세션이 이미 끝나 있을 수 있다. 그때 서버 규칙은 실시간 구독을 끊고,
+     한 번 끊긴 구독은 저절로 살아나지 않는다 → 깨어난 것을 알아채 바로 연장하고, 끊겼던 화면을 다시 건다. */
+  var RN = { busy: false, lost: false, dead: 0, unauth: 0, lastLost: 0, nextAt: 0, tick: Date.now() };
+  function sxLeft() { return S.session ? Number(S.session.sx || 0) - Date.now() : 0; }
+  function netErr(e) { var c = String((e && e.code) || ''), m = String((e && e.message) || ''); return navigator.onLine === false || /functions\/(internal|unavailable|deadline-exceeded|cancelled|unknown)/.test(c) || /network|fetch|offline/i.test(m + c); }
+  function retryRenew(ms) { clearTimeout(S.renewT); RN.nextAt = Date.now() + ms; S.renewT = setTimeout(renew, ms); }
+  function markLost() {
+    if (!S.session) return; RN.lost = true;
+    var n = Date.now(); if (n - RN.lastLost < 60000) return;   // 계속 거부되면 1분에 한 번만 다시 시도
+    RN.lastLost = n; setTimeout(renew, 300);
+  }
+  function resumeData() {
+    if (FIELD) { fieldPoll(true); return; }
+    dataStart();
+    Object.keys(S.frames).forEach(function (k) { try { S.frames[k].remove(); } catch (e) {} });
+    S.frames = {};
+    var f = findItem(S.view);
+    if (f && (f.it.view === 'control' || f.it.view === 'ops')) showFrame(f.it);
+    renderFoot('실시간 연결을 다시 이었습니다');
+    setTimeout(function () { if (S.session && !RN.lost) renderFoot(); }, 8000);
+  }
+  function wakeCheck(force) { if (S.session && !RN.busy && (force || (sxLeft() < 10 * 60000 && Date.now() >= RN.nextAt))) renew(); }
+  setInterval(function () { var n = Date.now(), gap = n - RN.tick; RN.tick = n; wakeCheck(gap > 60000); }, 5000);
+  window.addEventListener('online', function () { wakeCheck(RN.lost || RN.dead > 0); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) wakeCheck(false); });
   function renew() {
-    if (!S.session) return;
+    if (!S.session || RN.busy) return;
+    RN.busy = true;
+    var ended = sxLeft() <= 0;
     call('consoleHello', { deviceId: S.dev.deviceId }).then(function (h) { return openSession(h, true); })
+      .then(function () {
+        RN.busy = false; RN.dead = 0; RN.unauth = 0; RN.nextAt = 0;
+        if (ended || RN.lost) { RN.lost = false; resumeData(); }
+      })
       .catch(function (e) {
+        RN.busy = false;
+        if (!S.session) return;
+        if (ended) RN.lost = true;
         var m = String((e && e.message) || ''), c = String((e && e.code) || '');
+        /* 막 깨어나 인터넷이 아직 안 붙은 동안 : 로그아웃시키지 않고 잠시 기다린다(끝난 뒤 최대 5분) */
+        if (!/relogin/.test(m + c) && (netErr(e) || (/unauthenticated/.test(m + c) && ++RN.unauth <= 4))) {
+          if (sxLeft() > 60000) { renderFoot('인터넷 연결을 기다리는 중 — 곧 다시 시도합니다'); retryRenew(20000); return; }
+          if (++RN.dead <= 60) { renderFoot('인터넷 연결을 기다리는 중 — 곧 다시 시도합니다'); retryRenew(5000); return; }
+        }
         if (/relogin/.test(m + c) && FIELD && S.acct && S.acct.passkey) { fieldLock(false, '마지막으로 확인한 지 12시간이 지났습니다.'); return; }
         if (/relogin|unauthenticated/.test(m + c)) { hardLock('로그인한 지 12시간이 지났습니다. 보안을 위해 다시 로그인하세요.'); return; }
         if (/permission-denied/.test(c)) { hardLock(msgOf(e)); return; }
@@ -528,7 +567,7 @@
 
   /* ───────── 실제 데이터 (홈 숫자 · 오늘 할 일 · 메뉴 숫자) ─────────
      역할이 읽을 수 있는 것만 구독한다(규칙과 같은 기준). 고객 이름 · 전화번호는 쓰지 않는다. */
-  var D = { resv: null, debts: null, inq: null, acc: null, devs: null, cars: null, bl: null, err: {}, unsub: [] };
+  var D = { resv: null, debts: null, inq: null, acc: null, devs: null, cars: null, bl: null, err: {}, had: {}, unsub: [] };
   function canData(k) {
     if (hasRole('owner')) return true;
     if (k === 'resv') return hasRole('cs') || hasRole('control');
@@ -537,7 +576,7 @@
     if (k === 'devs') return hasRole('control');
     return k === 'cars';
   }
-  function dataStop() { D.unsub.forEach(function (u) { try { u(); } catch (e) {} }); D.unsub = []; ['resv', 'debts', 'inq', 'acc', 'devs', 'cars', 'bl'].forEach(function (k) { D[k] = null; }); D.err = {}; }
+  function dataStop() { D.unsub.forEach(function (u) { try { u(); } catch (e) {} }); D.unsub = []; ['resv', 'debts', 'inq', 'acc', 'devs', 'cars', 'bl'].forEach(function (k) { D[k] = null; }); D.err = {}; D.had = {}; }
   function dataStart() {
     dataStop();
     var db = window.FB_DB, FN = window.FB_FN;
@@ -546,8 +585,11 @@
       try {
         D.unsub.push(FN.onSnapshot(FN.collection(db, col), function (s) {
           var a = []; s.forEach(function (d) { var o = d.data() || {}; o._id = d.id; a.push(o); });
-          D[key] = a; D.err[key] = null; dataChanged();
-        }, function (e) { D[key] = null; D.err[key] = (e && e.code) || 'error'; dataChanged(); }));
+          D[key] = a; D.err[key] = null; D.had[key] = true; dataChanged();
+        }, function (e) {
+          var was = D.had[key]; D.had[key] = false; D[key] = null; D.err[key] = (e && e.code) || 'error'; dataChanged();
+          if (was && /permission-denied|unauthenticated/.test(String(e && e.code))) markLost();   /* ★[1.2.3] 보던 자료가 끊겼다 = 세션이 끝났다 */
+        }));
       } catch (e) { D.err[key] = 'error'; }
     }
     sub('cars', 'cars'); sub('bl', 'bl_cars');

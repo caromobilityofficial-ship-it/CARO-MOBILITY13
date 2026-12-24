@@ -1,7 +1,0 @@
-깃허브에 올릴 파일 3개 (CARO-MOBILITY13 저장소 맨 위 폴더)
-
-1. [Add file] -> [Upload files]
-2. admin-control.html, board.html, version.txt 3개를 끌어다 놓기
-3. [Commit changes]
-4. 2~3분 뒤 관제 새로고침 -> 오른쪽 위 v110.54
-(relay.json 은 이미 올라가 있으니 다시 올리지 않아도 됨)
