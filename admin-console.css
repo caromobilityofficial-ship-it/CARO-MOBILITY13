@@ -155,6 +155,7 @@ kbd{font:600 11px var(--font);color:var(--mute);border:1px solid var(--line2);bo
 .sfoot .r .pill{margin-left:auto;font-size:10.5px;padding:1px 7px}
 .sfoot small{display:block;color:var(--smute);font-size:11.5px;margin-top:3px}
 .sfoot small.w{color:#f2b443}
+.sfoot .newscr{margin-top:9px;height:36px;font-size:12.5px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--okS);flex-shrink:0}
 .dot.warn{background:var(--warn);box-shadow:0 0 0 3px var(--warnS)} .dot.bad{background:var(--bad);box-shadow:0 0 0 3px var(--badS)}
 .top{grid-column:2;display:flex;align-items:center;gap:10px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--topbg);min-width:0}

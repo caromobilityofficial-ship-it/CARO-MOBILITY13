@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.3';
+  var VER = '1.2.8';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -131,7 +131,7 @@
       { id: 'notice', label: '공지·이벤트', icon: 'mega', view: 'ops', tab: 'notice', desc: '공지 · 이벤트 등록' },
       { id: 'biz', label: '기업 비즈', icon: 'brief', view: 'ops', tab: 'biz', desc: '기업 신청 승인 · 회원사' }] },
     { g: '차량·정비', role: 'fleet', items: [
-      { id: 'cars', label: '차량 관리', icon: 'car', view: 'ops', tab: 'price', desc: '차량 등록 · 수정 · 요금표' },
+      { id: 'cars', label: '차량 관리', icon: 'car', view: 'ops', tab: 'dash', desc: '차량 등록 · 수정 · 삭제 · 기기 연결' },
       { id: 'black', label: '더 블랙', icon: 'crown', view: 'ops', tab: 'black', desc: '더 블랙 차량' },
       { id: 'monthly', label: '월렌트', icon: 'key', view: 'ops', tab: 'monthly', desc: '월렌트 차량 · 계약' }] },
     { g: '정산', role: 'finance', items: [
@@ -237,7 +237,7 @@
       if (!m) return;
       if (m.id && pend[m.id]) { var p = pend[m.id]; delete pend[m.id]; if (m.error) p.rej(new Error(m.error)); else p.res(m); return; }
       if (m.t === 'fullscreen') { try { if (window.__caroFull) window.__caroFull(!!m.on); } catch (x) {} return; }
-      if (m.t === 'update-ready') toast('새 화면 버전 ' + (m.v || '') + ' 을 받았습니다 — 프로그램을 다시 켜면 적용됩니다.');
+      if (m.t === 'update-ready') newScreen(String(m.v || ''));
     });
     function call(t, data, ms) {
       return new Promise(function (res, rej) {
@@ -253,7 +253,8 @@
       sign: function (msg) { return call('sign', { msg: msg }, 30000).then(function (r) { return r.sig; }); },
       exit: function () { try { if (wv) wv.postMessage({ t: 'exit' }); } catch (e) {} },
       external: function (url) { try { if (wv) wv.postMessage({ t: 'openExternal', url: url }); } catch (e) {} },
-      full: function (on) { return call('fullscreen', on == null ? {} : { on: !!on }, 8000).then(function (r) { return !!r.on; }); }
+      full: function (on) { return call('fullscreen', on == null ? {} : { on: !!on }, 8000).then(function (r) { return !!r.on; }); },
+      reload: function () { return call('reload', null, 15000); }
     };
   })();
 
@@ -729,6 +730,15 @@
   }
   function canGo(id) { var f = findItem(id); if (!f || (f.g.role && !hasRole(f.g.role))) return false; return visibleMenu().some(function (g) { return g.items.some(function (it) { return it.id === id; }); }); }
   /* ★[v1.1.5] 전체 화면 — 로그인하면 자동으로 켜고, 로그아웃하면 끈다. 위쪽 단추 · F11 로 켜고 끈다 (프로그램 v1.1.2 부터) */
+  /* ★[1.2.8] 새 화면이 준비됨 — 예전에는 3초 동안만 알려 줘서 놓치기 쉬웠고, 껐다 켜야 바뀌었다. 로그인 전이면 바로 바꾸고, 쓰는 중이면 왼쪽 아래 단추로 바꾼다(로그인은 그대로 이어진다) */
+  function reloadOk() { return !!(Host.ok && S.dev && Array.isArray(S.dev.feats) && S.dev.feats.indexOf('reload') >= 0); }
+  function applyScreen() { return Host.reload().catch(function (e) { toast('새 화면으로 바꾸지 못했습니다 — 프로그램을 껐다 켜 주세요.'); console.warn('[화면]', e); }); }
+  function newScreen(v) {
+    var fresh = !!v && v !== S.newV; S.newV = v || S.newV || '';
+    if (!S.dev) { setTimeout(function () { newScreen(v); }, 3000); return; }
+    if (!S.session && reloadOk() && !$('#otp') && !(($('#lgPw') || {}).value)) { applyScreen(); return; }
+    if (S.session) renderFoot(); if (fresh) toast(reloadOk() ? '새 화면 ' + S.newV + ' 이 준비됐습니다 — 왼쪽 아래 [새 화면으로 바꾸기]' : '새 화면 ' + S.newV + ' 을 받았습니다 — 프로그램을 껐다 켜면 바뀝니다');
+  }
   function fullOk() { return !!(Host.ok && S.dev && Array.isArray(S.dev.feats) && S.dev.feats.indexOf('fullscreen') >= 0); }
   function fullPaint(on) { S.full = !!on; var b = $('#btnFull'); if (!b) return; b.classList.toggle('on', S.full); b.title = S.full ? '전체 화면 끄기 (F11)' : '전체 화면 (F11)'; b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); }
   window.__caroFull = fullPaint;
@@ -770,7 +780,8 @@
       el('div', { cls: 'r' }, el('span', { cls: 'dot' + (warn ? ' warn' : '') }), el('b', { text: (s && s.deviceName) || d.pcName || '이 PC' }), s ? el('span', { cls: 'pill ok', text: '승인됨' }) : null),
       el('small', { text: keyName(d) }),
       s ? el('small', { cls: warn ? 'w' : null, text: warn || ('OTP 다시 확인까지 ' + left(s.mfaUntil)) }) : null,
-      s && s.enforce === false ? el('small', { cls: 'w', text: '시험 기간 — 크롬 관리자 화면도 열려 있음' }) : null
+      s && s.enforce === false ? el('small', { cls: 'w', text: '시험 기간 — 크롬 관리자 화면도 열려 있음' }) : null,
+      S.newV && !FIELD ? (reloadOk() ? el('button', { cls: 'btn full newscr', type: 'button', text: '새 화면으로 바꾸기 (' + S.newV + ')', on: { click: function () { applyScreen(); } } }) : el('small', { cls: 'w', text: '새 화면 ' + S.newV + ' 준비됨 — 프로그램을 껐다 켜면 바뀝니다' })) : null
     ]);
   }
   function findItem(id) { var r = null; MENU.forEach(function (g) { g.items.forEach(function (it) { if (it.id === id) r = { it: it, g: g }; }); }); return r; }
@@ -1941,12 +1952,14 @@
     if (v === 'live') {
       var o = liveIdx >= 0 ? S[liveIdx] : null, pts = o ? o.pts.slice() : [], lp = pts[pts.length - 1];
       var cur = [(lv.relOk && lv.relE != null) ? lv.relE : (lp ? lp[0] : 0), (lv.relOk && lv.relN != null) ? lv.relN : (lp ? lp[1] : 0), lv.alt != null ? lv.alt : (lp ? lp[2] : 0), lv.heading != null ? lv.heading : (lp ? lp[3] : 0)];
+      /* ★[1.2.8] 서버가 바로잡은 길에 이어 붙인다 : 지금 자리 = 길의 끝 + (기기가 말하는 지금 자리 − 그 길의 마지막 점을 보낼 때 기기가 말한 자리) */
+      if (o && o.raw && lp) { var dx = (lv.relOk && lv.relE != null) ? lv.relE - o.raw[0] : 0, dy = (lv.relOk && lv.relN != null) ? lv.relN - o.raw[1] : 0; if (Math.abs(dx) + Math.abs(dy) > 60) { dx = 0; dy = 0; } cur[0] = lp[0] + dx; cur[1] = lp[1] + dy; if (lv.heading != null) cur[3] = lv.heading + lp[3] - o.raw[2]; }
       if (!pts.length) pts = [cur];
       var fm = Object.assign({}, (o && o.fm) || {}); if (lv.ctx === 'park' && lv.floor != null && lv.alt != null) fm[String(Math.round(lv.floor * 2) / 2)] = lv.alt;
-      Object.assign(m, { live: true, pts: pts, cur: cur, relOk: !!(lv.relOk || (o && o.relOk)), curF: lv.floor, fm: fm, fc: (o && o.fc) || {}, altErr: lv.altErr, lift: lv.lift, lv: lv, t0: o ? o.t0 : null });
+      Object.assign(m, { live: true, mode: o ? o.mode : '', pts: pts, cur: cur, relOk: !!(lv.relOk || (o && o.relOk)), curF: lv.floor, fm: fm, fc: (o && o.fc) || {}, altErr: lv.altErr, lift: lv.lift, lv: lv, t0: o ? o.t0 : null });
     } else {
       var h = S[v], hp = h.pts[h.pts.length - 1];
-      Object.assign(m, { live: false, pts: h.pts, cur: hp, relOk: !!h.relOk, curF: h.floor, fm: h.fm || {}, fc: h.fc || {}, h: h });
+      Object.assign(m, { live: false, mode: h.mode, pts: h.pts, cur: hp, relOk: !!h.relOk, curF: h.floor, fm: h.fm || {}, fc: h.fc || {}, h: h });
     }
     return m;
   }
@@ -2034,7 +2047,7 @@
     g.fillStyle = col; g.fillText(lbT, lbX, lbY);
     if (ZM) g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.textAlign = 'left'; g.textBaseline = 'top'; g.font = '520 11.5px ' + FONT; g.fillStyle = MUTED;
-    g.fillText(useRel ? ('입구 기준 실제 위치 · 원기둥 반지름 ' + R + ' m') : '위치 신호 없음 — 방위(회전)로 감아 표시', 12, 8);
+    g.fillText(useRel ? ((m.mode === 'est' ? '달린 길 · 위치 신호가 없어 어림' : (m.mode === 'dr' ? '달린 길 · 기기가 계산' : '달린 길 · 위성으로 잰 위치')) + ' · 원기둥 반지름 ' + R + ' m') : '위치 신호 없음 — 방위(회전)로 감아 표시', 12, 8);
     var hint = (PKF.z > 1.001) ? ('확대 ' + PKF.z.toFixed(1) + '배 · 손을 떼면 원래대로') : '끌어서 돌리기 · 두 손가락으로 확대';
     g.font = '400 10.5px ' + FONT; var hw = g.measureText(hint).width, bl = useRel ? Math.min(10 * s * PKF.z, W * 0.35) : 0; var tw = useRel ? g.measureText('10 m').width : 0;
     var fw = (useRel ? bl + 6 + tw + 16 : 0) + hw, fx = Math.max(8, Math.min(W - 8 - fw, cxp - fw / 2)), fy = Math.min(H - 6, Math.round(base + ry + 24));
