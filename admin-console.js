@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.12';
+  var VER = '1.2.13';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1532,7 +1532,7 @@
   }
   function metaChips(c) {
     var a = [];
-    if (c.vbat != null) a.push(el('span', { cls: 'fchip' + (c.vbat >= 5 && c.vbat < 11.6 ? ' warn' : ''), title: '차 배터리 전압' }, icon('bat'), c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' : '측정 안 됨'));
+    if (c.vbat != null) a.push(el('span', { cls: 'fchip' + (c.vbat >= 5 && c.vbat < 11.6 && !c.nap ? ' warn' : ''), title: '차 배터리 전압' }, icon('bat'), c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' : '측정 안 됨'));
     if (c.fuel != null) a.push(el('span', { cls: 'fchip' + (c.fuel <= 15 ? ' warn' : ''), title: '연료' }, icon('fuel'), c.fuel + '%'));
     if (!c.rent && c.inPark && c.floor != null) a.push(el('span', { cls: 'fchip', title: '주차장 층' }, icon('layers'), floorKo(c.floor)));
     if (c.st !== 'none') a.push(el('span', { cls: 'fchip', title: '통신 신호' }, sigBars(c.sig)));
@@ -1653,7 +1653,7 @@
       c.staff ? el('span', { cls: 'pill staff', text: staffName(c.staff) }) : c.rent ? el('span', { cls: 'pill info', text: '대여 중' }) : null,
       el('button', { cls: 'ib', type: 'button', title: '닫기', 'aria-label': '닫기', id: 'fClose', on: { click: fieldClose } }, icon('x'))]);
     var cells = [['지금 상태', c.main || '—'], ['자세히', c.sub || '—'],
-      ['차 배터리', c.vbat == null ? '—' : c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' + (c.vbat < 11.6 ? ' · 방전 주의' : '') : '측정 안 됨'],
+      ['차 배터리', c.vbat == null ? '—' : c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' + (c.nap ? ' · 차가 잠듦' : c.vbat < 11.6 ? ' · 방전 주의' : '') : '측정 안 됨'],
       ['연료', c.fuel == null ? '—' : c.fuel + '%'],
       ['위치', c.rent ? '대여 중 — 표시 안 함' : (c.inPark && c.floor != null ? '주차장 ' + floorKo(c.floor) : (c.lat != null ? '아래 지도 단추' : '기록 없음'))],
       ['마지막 보고', c.st === 'none' ? '기기 없음' : agoSec(c.age)]];
