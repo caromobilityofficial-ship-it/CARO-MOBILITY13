@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.21';
+  var VER = '1.2.23';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1955,12 +1955,64 @@
       /* ★[1.2.8] 서버가 바로잡은 길에 이어 붙인다 : 지금 자리 = 길의 끝 + (기기가 말하는 지금 자리 − 그 길의 마지막 점을 보낼 때 기기가 말한 자리) */
       if (o && o.raw && lp) { var dx = (lv.relOk && lv.relE != null) ? lv.relE - o.raw[0] : 0, dy = (lv.relOk && lv.relN != null) ? lv.relN - o.raw[1] : 0; if (Math.abs(dx) + Math.abs(dy) > 60) { dx = 0; dy = 0; } cur[0] = lp[0] + dx; cur[1] = lp[1] + dy; if (lv.heading != null) cur[3] = lv.heading + lp[3] - o.raw[2]; }
       if (!pts.length) pts = [cur];
-      var fm = Object.assign({}, (o && o.fm) || {}); if (lv.ctx === 'park' && lv.floor != null && lv.alt != null) fm[String(Math.round(lv.floor * 2) / 2)] = lv.alt;
+      var fm = Object.assign({}, (o && o.fm) || {}); if (lv.ctx === 'park' && lv.floor != null && lv.alt != null) { var fk = String(Math.round(lv.floor * 2) / 2); if (fm[fk] == null || Math.abs(fm[fk] - lv.alt) >= 2.2) fm[fk] = lv.alt; }   /* ★[1.2.22] 층 원판이 차와 같이 오르내리지 않게 */
       Object.assign(m, { live: true, mode: o ? o.mode : '', pts: pts, cur: cur, relOk: !!(lv.relOk || (o && o.relOk)), curF: lv.floor, fm: fm, fc: (o && o.fc) || {}, altErr: lv.altErr, lift: lv.lift, lv: lv, t0: o ? o.t0 : null });
     } else {
       var h = S[v], hp = h.pts[h.pts.length - 1];
-      Object.assign(m, { live: false, mode: h.mode, pts: h.pts, cur: hp, relOk: !!h.relOk, curF: h.floor, fm: h.fm || {}, fc: h.fc || {}, h: h });
+      Object.assign(m, { live: false, mode: h.mode, pts: h.pts, cur: hp, relOk: !!h.relOk, curF: h.floor, fm: Object.assign({}, h.fm || {}), fc: h.fc || {}, h: h });
     }
+    return pkFlatten(m);
+  }
+  /* ★[1.2.22] 관제 화면과 같은 규칙 : 같은 층에 있는 동안 길은 그 층 바닥에 */
+  /* ═══ ★[v110.144] 같은 층에 있는 동안 길은 그 층 바닥에 딱 붙인다 ═══
+     12/28 저녁 : 지하 1층 평평한 바닥을 달렸는데 원기둥의 선이 1~2m 씩 오르내렸다. 차가 달리면 차 안 기압이 떨어져(속도의 제곱에 비례 · 이 차는 시속 30km 에 0.7m, 40km 에 1.3m 어치)
+     높아진 것처럼 재진다. 멈추면 돌아온다. 그래서 잰 높이를 그대로 그리지 않고
+     ① 12초 안에 솟았다 돌아온 것은 없애고(내려가고 올라가는 경사로는 그대로 남는다)
+     ② 점마다 어느 층 바닥 위인지 정하고 — 기기가 센 층의 높이 + 기기가 못 센 층은 '평평하게 10m 넘게 달리거나 20초 넘게 선 높이' 로 찾는다
+     ③ 층이 바뀌는 곳의 경사로만 비스듬히, 나머지는 그 층 높이 그대로 그린다.  잰 값(표 · CSV · 진단 파일)은 그대로 둔다 */
+  var PKFT=1.6;   /* 기기가 센 층에서 이만큼(m) 넘게 떨어진 평평한 곳 = 기기가 못 센 다른 층 */
+  function pkFlat(Q,P,FM,live,FA,left){
+    var n=Q.length, i, j, k, a=Q.map(function(q){ return q.a; }), out={z:a.slice(),f:null,L:[],on:false,ramp:false,FM:FM||{}}; if(n<2) return out; P=P||[];
+    var T=[0], D=[0]; for(i=1;i<n;i++){ var dt=(P[i]&&P[i].x)?P[i].x[0]*0.1:((P[i]&&P[i].t&&P[i-1].t)?(P[i].t-P[i-1].t)/1000:1); if(P[i]&&P[i].t&&P[i-1].t&&P[i].x&&P[i].x[0]>=255) dt=Math.max(dt,(P[i].t-P[i-1].t)/1000); T.push(T[i-1]+Math.max(0.1,Math.min(600,dt))); D.push(D[i-1]+Math.hypot(Q[i].x-Q[i-1].x,Q[i].y-Q[i-1].y)); }
+    /* ① 12초 안에 솟았다 돌아온 것 없애기 : 그 점이 든 12초 구간들의 '가장 낮은 값' 가운데 가장 높은 것 (한쪽으로 이어지는 경사로는 그대로 남는다) */
+    var low=function(S){ var o=new Array(n), i, j, m; for(i=0;i<n;i++){ var rm=[a[i]], best=-1e9; for(j=i+1;j<n&&T[j]-T[i]<=S+30;j++){ rm.push(Math.min(rm[rm.length-1],a[j])); if(T[j]-T[i]>=S) break; } m=a[i];
+        for(var p=i;p>=0;p--){ if(a[p]<m) m=a[p]; if(m<=best) break; var q=i; while(q<n-1&&T[q]-T[p]<S&&q-i<rm.length-1) q++; var w=Math.min(m,rm[q-i]); if(w>best) best=w; if(p===0&&m>best) best=m; if(T[i]-T[p]>=S) break; } o[i]=best; } return o; };
+    var b=low(12), b2=low(24);
+    /* ② 층 높이 */
+    var L=[]; Object.keys(FM||{}).forEach(function(c){ var h=(FA&&FA[c]&&FA[c].length)?FA[c]:[FM[c]], z=FM[c]; L.push({c:Number(c),z:z,h:h.filter(function(q){ return q<=z+0.6&&q>=z-2&&(Math.abs(q-z)<=0.6||h.filter(function(r){ return Math.abs(r-q)<=0.25; }).length>=3); }).concat([z])}); }); if(!L.some(function(q){ return q.c===1; })) L.push({c:1,z:0,h:[0]});
+    L.sort(function(p,q){ return p.z-q.z; }); for(i=1;i<L.length;i++) if(L[i].z-L[i-1].z<1.1||L[i].c<=L[i-1].c){ var dr=(L[i].c===1)?i-1:((L[i-1].c===1)?i:((Math.abs(L[i].z)<Math.abs(L[i-1].z))?i:i-1)); L.splice(dr,1); i=Math.max(0,i-2); }
+    var far=function(q,z){ var m=1e9; for(var u=0;u<q.h.length;u++){ var d=Math.abs(q.h[u]-z); if(d<m) m=d; } return m; };
+    var add=function(z,w){ for(var q=0;q<L.length;q++) if(far(L[q],z)<(L[q].c===1?2.4:PKFT)){ if(L[q].c==null){ L[q].z=(L[q].z*L[q].w+z*w)/(L[q].w+w); L[q].w+=w; L[q].h.push(z); } return; } L.push({c:null,z:z,w:w,h:[z]}); };
+    [b2,b].forEach(function(B_){ for(i=0;i<n;){ var mn=B_[i], mx=B_[i]; j=i; while(j+1<n&&Math.max(mx,B_[j+1])-Math.min(mn,B_[j+1])<=0.6){ j++; if(B_[j]<mn) mn=B_[j]; if(B_[j]>mx) mx=B_[j]; } var ln=D[j]-D[i], tm=T[j]-T[i];
+      if(ln>=12||tm>=20){ var sl=B_.slice(i,j+1).sort(function(p,q){ return p-q; }); add(sl[sl.length>>1],Math.max(1,Math.min(60,tm))); i=j+1; } else i++; } });
+    if(left&&a.some(function(q){ return Math.abs(q-a[n-1])>=2.5; })){ var la_=a[n-1], tp_=null; L.forEach(function(q){ if(q.c==null&&Math.abs(q.z-la_)<1.6&&Math.abs(q.z)<4.5&&!L.some(function(u){ return u.c!=null&&u.c!==1&&Math.abs(u.z-q.z)<2.2; })) tp_=q; }); if(tp_){ var g1=L.filter(function(q){ return q.c===1; })[0]; if(g1){ g1.h=g1.h.concat(tp_.h); L.splice(L.indexOf(tp_),1); } } }   /* 나간 뒤 길가에 선 높이 = 바깥(1층) */
+    L.sort(function(p,q){ return p.z-q.z; }); var nl=L.length;
+    /* 어느 층 바닥 위인가 (층을 바꾸는 데 값을 매겨, 잠깐 다른 층 높이가 된 것은 옮긴 것으로 보지 않는다) */
+    var K, vit=function(){ var C=[], B=[], cost=function(i,k){ var d=far(L[k],b[i]); return Math.min(d*d,9)/0.64*Math.min(3,i?T[i]-T[i-1]:1); }; C[0]=L.map(function(q,k){ return cost(0,k); }); B[0]=[];
+    for(i=1;i<n;i++){ var g=C[i-1], bk=0; for(k=1;k<nl;k++) if(g[k]<g[bk]) bk=k; C[i]=[]; B[i]=[]; for(k=0;k<nl;k++){ var stay=g[k], mv=g[bk]+14; if(bk!==k&&mv<stay){ C[i][k]=mv+cost(i,k); B[i][k]=bk; } else { C[i][k]=stay+cost(i,k); B[i][k]=k; } } }
+    K=new Array(n); var bb=0; for(k=1;k<nl;k++) if(C[n-1][k]<C[n-1][bb]) bb=k; for(i=n-1;i>=0;i--){ K[i]=bb; if(i) bb=B[i][bb]; } };
+    vit(); /* 층 높이를 이 길에서 다시 잰다 : 그 층에 있는 동안의 아래쪽 값(천천히 갈 때)의 가운데 */
+    L.forEach(function(q,k){ if(q.c===1) return; var s=[]; for(var u=0;u<n;u++) if(K[u]===k&&far(q,b2[u])<1.2) s.push(b2[u]); if(s.length>=8){ s.sort(function(x,y){ return x-y; }); var zz=s[s.length>>1]; if(Math.abs(zz-q.z)<1.5){ q.z=zz; q.h.push(zz); } } }); vit();
+    /* ③ 경사로만 비스듬히 */
+    var z=K.map(function(q){ return L[q].z; }), runs=[]; for(i=0;i<n;){ j=i; while(j+1<n&&K[j+1]===K[i]) j++; runs.push({a:i,b:j,k:K[i]}); i=j+1; }
+    runs.forEach(function(r){ var bi=r.a, bd=1e9; for(var q=r.a;q<=r.b;q++){ var d=far(L[r.k],b[q]); if(d<bd-0.05){ bd=d; bi=q; } } r.c=bi; });
+    for(var r=1;r<runs.length;r++){ var A=runs[r-1], N=runs[r], up=L[N.k].z>L[A.k].z?1:-1, c=A.b, s0=c, e0=c+1, lim0=(r>1)?A.c:A.a, lim1=(r<runs.length-1)?N.c:N.b;
+      var rate=function(p,q){ return up*(b[q]-b[p])/Math.max(0.5,T[q]-T[p]); }, v3=function(i){ var p=Math.max(0,i-1), q=Math.min(n-1,i+1); return rate(p,q); };
+      var bad=0; for(i=c;i>lim0;i--){ if(v3(i)>=0.12) { s0=i-1; bad=0; } else if(++bad>2) break; } if(s0<lim0) s0=lim0; bad=0; for(i=c+1;i<lim1;i++){ if(v3(i)>=0.12){ e0=i+1; bad=0; } else if(++bad>2) break; } if(e0>lim1) e0=lim1;
+      var za=L[A.k].z, zb=L[N.k].z, ra=b[s0], rb=b[e0], span=rb-ra, tp=0; for(i=s0;i<=e0;i++){ var f=(Math.abs(span)>0.3)?(b[i]-ra)/span:((T[i]-T[s0])/Math.max(0.1,T[e0]-T[s0])); if(f<tp) f=tp; if(f>1) f=1; tp=f; z[i]=za+(zb-za)*f; } z[s0]=za; z[e0]=zb; }
+    /* 지금 경사로를 가는 중(끝이 아직 없음) : 마지막 층에서 한쪽으로 벗어나고 있으면 잰 만큼만 옮긴다. 위로는 속도 때문에 솟는 것(1.6m 까지)과 가려야 해서 문턱이 높다 */
+    if(live){ var Z=runs[runs.length-1], h_=L[Z.k].h, dv=1e9; h_.forEach(function(q){ if(Math.abs(b[n-1]-q)<Math.abs(dv)) dv=b[n-1]-q; }); var p_=Math.max(0,n-4), vr=(b[n-1]-b[p_])/Math.max(0.5,T[n-1]-T[p_]);
+      if((dv<=-1.1||dv>=2)&&vr*dv>0&&Math.abs(vr)>=0.12){ var q0=n-1, sg=dv<0?-1:1; while(q0>Z.c&&(b[q0]-b[q0-1])*sg>=-0.05) q0--; for(i=q0;i<n;i++) z[i]=L[Z.k].z+(b[i]-b[q0]); out.ramp=true; } }
+    out.z=z; out.f=K.map(function(q){ return L[q].c; }); out.L=L; out.on=true; out.FM={}; Object.keys(FM||{}).forEach(function(c){ out.FM[c]=FM[c]; }); L.forEach(function(q){ if(q.c!=null) out.FM[String(q.c)]=q.z; }); return out; }
+  function pkFlatten(m) {
+    try {
+      var FM = m.fm || {}; if (FM['1'] != null && Math.abs(FM['1']) < 2.6) FM['1'] = 0;
+      var Q = m.pts.map(function (p) { return { x: p[0], y: p[1], a: p[2] }; }); if (Q.length < 2) return m;
+      var R = pkFlat(Q, null, FM, !!m.live, {}, !m.live && !!(m.h && m.h.out)), n = Q.length, la = Q[n - 1].a, lz = R.z[n - 1], a = m.cur[2], z = lz, f = (typeof m.curF === 'number') ? FM[String(Math.round(m.curF * 2) / 2)] : null;
+      m.pts = m.pts.map(function (p, i) { return [p[0], p[1], R.z[i], p[3]]; }); m.fm = R.FM; f = (typeof m.curF === 'number') ? R.FM[String(Math.round(m.curF * 2) / 2)] : null;
+      if (m.live) { if (R.ramp && Math.abs(a - la) < 6) z = lz + (a - la); else if (Math.abs(a - la) < 1.2) z = lz; else if (f != null && a - f < 2 && a - f > -1.4) z = f; else z = Math.abs(a - la) < 6 ? lz + (a - la) : a; }
+      m.cur = [m.cur[0], m.cur[1], z, m.cur[3]]; m.flat = true;
+    } catch (e) { try { console.warn('flat', e); } catch (x) {} }
     return m;
   }
   function pkLabSel(anc, curF, cnt, yOf) {
@@ -2030,7 +2082,7 @@
     for (var j = 0; j < n; j++) { if (n > 160 && j % Math.ceil(n / 160)) continue; var q2 = XY(pts[j]), p2 = P(q2[0], q2[1], pts[j][2]);
       g.fillStyle = 'rgba(' + TR.join(',') + ',' + (0.2 + 0.45 * j / n).toFixed(2) + ')'; g.beginPath(); g.arc(p2.x, p2.y, 1.6, 0, Math.PI * 2); g.fill(); }
     var qc = XY(cur), pc = P(qc[0], qc[1], cur[2]), col = m.live ? CUR : SUB;
-    var zf = (curF != null) ? (Math.round(curF) - 1) * FH : Math.round(cur[2] / FH) * FH, pf = P(qc[0], qc[1], zf);
+    var zfk = (curF != null) ? FMx[String(Math.round(curF * 2) / 2)] : null, zf = zfk != null ? zfk : ((curF != null) ? (Math.round(curF) - 1) * FH : Math.round(cur[2] / FH) * FH), pf = P(qc[0], qc[1], zf);
     g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(pf.x, pf.y, 7, 7 * ell, 0, 0, Math.PI * 2); g.fill();
     g.strokeStyle = 'rgba(' + rgbOf(col).join(',') + ',.55)'; g.setLineDash([2, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(pc.x, pc.y); g.lineTo(pf.x, pf.y); g.stroke(); g.setLineDash([]);
     if (m.live && typeof m.altErr === 'number' && m.altErr > 0) { var eb = m.altErr * zs; g.strokeStyle = 'rgba(' + TR.join(',') + ',.7)'; g.lineWidth = 1.2; g.beginPath();
