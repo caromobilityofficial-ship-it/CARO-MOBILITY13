@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.25';
+  var VER = '1.2.26';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1979,7 +1979,7 @@
         for(var p=i;p>=0;p--){ if(a[p]<m) m=a[p]; if(m<=best) break; var q=i; while(q<n-1&&T[q]-T[p]<S&&q-i<rm.length-1) q++; var w=Math.min(m,rm[q-i]); if(w>best) best=w; if(p===0&&m>best) best=m; if(T[i]-T[p]>=S) break; } o[i]=best; } return o; };
     var b=low(12), b2=low(24);
     /* ② 층 높이 */
-    var L=[]; Object.keys(FM||{}).forEach(function(c){ var h=(FA&&FA[c]&&FA[c].length)?FA[c]:[FM[c]], z=FM[c]; L.push({c:Number(c),z:z,h:h.filter(function(q){ return q<=z+0.6&&q>=z-2&&(Math.abs(q-z)<=0.6||h.filter(function(r){ return Math.abs(r-q)<=0.25; }).length>=3); }).concat([z])}); }); if(!L.some(function(q){ return q.c===1; })) L.push({c:1,z:0,h:[0]});
+    var L=[]; Object.keys(FM||{}).forEach(function(c){ var h=(FA&&FA[c]&&FA[c].length)?FA[c]:[FM[c]], z=FM[c]; L.push({c:Number(c),z:z,h:h.filter(function(q){ return q<=z+0.6&&q>=z-2&&(Math.abs(q-z)<=0.6||h.filter(function(r){ return Math.abs(r-q)<=0.25; }).length>=3); }).concat([z])}); }); if(!L.some(function(q){ return q.c===1||(q.c<1&&Math.abs(q.z)<0.8); })) L.push({c:1,z:0,h:[0]});
     L.sort(function(p,q){ return p.z-q.z; }); for(i=1;i<L.length;i++) if(L[i].z-L[i-1].z<1.1||L[i].c<=L[i-1].c){ var dr=(L[i].c===1)?i-1:((L[i-1].c===1)?i:((Math.abs(L[i].z)<Math.abs(L[i-1].z))?i:i-1)); L.splice(dr,1); i=Math.max(0,i-2); }
     var far=function(q,z){ var m=1e9; for(var u=0;u<q.h.length;u++){ var d=Math.abs(q.h[u]-z); if(d<m) m=d; } return m; };
     var add=function(z,w){ for(var q=0;q<L.length;q++) if(far(L[q],z)<(L[q].c===1?2.4:PKFT)){ if(L[q].c==null){ L[q].z=(L[q].z*L[q].w+z*w)/(L[q].w+w); L[q].w+=w; L[q].h.push(z); } return; } L.push({c:null,z:z,w:w,h:[z]}); };
@@ -2006,7 +2006,7 @@
     out.z=z; out.f=K.map(function(q){ return L[q].c; }); out.L=L; out.on=true; out.FM={}; Object.keys(FM||{}).forEach(function(c){ out.FM[c]=FM[c]; }); L.forEach(function(q){ if(q.c!=null) out.FM[String(q.c)]=q.z; }); return out; }
   function pkFlatten(m) {
     try {
-      var FM = m.fm || {}; if (FM['1'] != null && Math.abs(FM['1']) < 2.6) FM['1'] = 0;
+      var FM = m.fm || {}; if (FM['1'] != null && Math.abs(FM['1']) < 0.8 && Object.keys(FM).some(function (k) { return Number(k) < 1 && Math.abs(FM[k]) < 0.8; })) delete FM['1']; if (FM['1'] != null && Math.abs(FM['1']) < 2.6) FM['1'] = 0;
       var Q = m.pts.map(function (p) { return { x: p[0], y: p[1], a: p[2] }; }); if (Q.length < 2) return m;
       var R = pkFlat(Q, null, FM, !!m.live, {}, !m.live && !!(m.h && m.h.out)), n = Q.length, la = Q[n - 1].a, lz = R.z[n - 1], a = m.cur[2], z = lz, f = (typeof m.curF === 'number') ? FM[String(Math.round(m.curF * 2) / 2)] : null;
       m.pts = m.pts.map(function (p, i) { return [p[0], p[1], R.z[i], p[3], p[4]]; }); m.fm = R.FM; m.F_ = R.f; m.L_ = R.L; f = (typeof m.curF === 'number') ? R.FM[String(Math.round(m.curF * 2) / 2)] : null;
@@ -2182,6 +2182,7 @@
     return {runs:out,ds:ds}; }
   function pkpOn(geo,s){ for(var r=0;r<geo.runs.length;r++){ var V=geo.runs[r].V, m=V.length; if(s<V[0].s-0.01||s>V[m-1].s+0.01) continue; var a=0, b=m-1; while(b-a>1){ var c=(a+b)>>1; if(V[c].s<=s) a=c; else b=c; } var p=V[a], q=V[Math.min(m-1,a+1)], l=q.s-p.s, f=l>0?(s-p.s)/l:0, p2=V[Math.max(0,a-2)], q2=V[Math.min(m-1,a+3)]; return {x:p.x+(q.x-p.x)*f,y:p.y+(q.y-p.y)*f,ux:q2.x-p2.x,uy:q2.y-p2.y}; } return null; }
   var PKP={f:null,z:1,ox:0,oy:0,drag:null,W0:0,big:false}, PKR={s:null,on:false,w:0,hold:0,k:'',done:{}};
+  var PKSPD=[1,2,4,8];
   function pkpShow(B){ return B.fl.map(function(f,k){ return {f:f,k:k}; }).filter(function(u){ return u.f.c!=null?(u.f.len>=2||u.f.sec>=20||B.fl.length===1):(u.f.len>=8||u.f.sec>=40); }).sort(function(a,b){ return b.f.z-a.f.z; }); }
   function pkpPick(B,live){ var n=B.n, i; if(PKR.s!=null) return B.K[Math.max(0,Math.min(n-1,pkpIdx(B.D,PKR.s)+(PKR.s>=B.tot-0.01?1:0)))]; if(PKP.f!=null) for(i=0;i<B.fl.length;i++) if(B.fl[i].id===PKP.f) return i; if(live) return B.K[n-1];
     var L=pkpShow(B), b=null; L.forEach(function(u){ var w=u.f.len+Math.min(60,u.f.sec*0.1); if(u.f.c===1&&L.length>1) w*=0.15; if(!b||w>b.w) b={w:w,k:u.k}; }); return b?b.k:B.K[n-1]; }
@@ -2190,7 +2191,7 @@
   function pkpDraw(g,X0,Y0,W,H,B,k,S){
     var LT=S.LT, INK=LT?'#1b2027':'#eef0f3', MUT=LT?'#626975':'#a2a8b2', SUB=LT?'#939aa5':'#6d7480', FONT="'Pretendard Variable',Pretendard,'Noto Sans KR',system-ui,'Malgun Gothic',sans-serif", f=B.fl[k], n=B.n, i, j, r;
     g.save(); g.beginPath(); g.rect(X0,Y0,W,H); g.clip(); g.fillStyle=LT?'rgba(30,40,55,.035)':'rgba(255,255,255,.028)'; g.fillRect(X0,Y0,W,H);
-    var top=Y0+38, bot=Y0+H-62, ix=X0+24, iw=W-48, ih=bot-top-12, gm=pkpGeoOf(B,k,1.8), x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+    var top=Y0+Math.max(38,14+(S.fh||0)), bot=Y0+H-62, ix=X0+24, iw=W-48, ih=bot-top-12, gm=pkpGeoOf(B,k,1.8), x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
     var ext=function(x,y){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }; gm.runs.forEach(function(u){ u.V.forEach(function(p){ ext(p.x,p.y); }); }); if(S.live&&S.cur&&B.K[n-1]===k) ext(S.cur.x,S.cur.y); if(x0>x1){ g.restore(); return; }
     var wm=Math.max(12,x1-x0), hm=Math.max(12,y1-y0), sc=Math.min(iw/wm,ih/hm,16)*PKP.z, cx=(x0+x1)/2, cy=(y0+y1)/2, mx=ix+iw/2+PKP.ox, my=top+6+ih/2+PKP.oy; var gap=Math.max(1.5,Math.min(5,7.5/sc)); gm=pkpGeoOf(B,k,gap);
     var XY=function(x,y){ return [mx+(x-cx)*sc,my-(y-cy)*sc]; };
@@ -2230,7 +2231,10 @@
   function pkpFloor(id){ PKP.f=(PKP.f===id&&PKR.s==null)?null:id; PKR.on=false; PKR.s=null; PKP.z=1; PKP.ox=PKP.oy=0; pkDraw(); }
   function pkpPlay(){ var B=PKP.B; if(!B||!(B.tot>0.5)) return; if(PKR.on){ PKR.on=false; } else { if(PKR.s==null||PKR.s>=B.tot-0.05){ PKR.s=0; PKR.done={}; PKP.z=1; PKP.ox=PKP.oy=0; } PKR.on=true; PKR.w=0; PKR.hold=0; } pkDraw(); }
   function pkpSeek(v){ var B=PKP.B; if(!B) return; PKR.on=false; PKR.s=Number(v)/1000*B.tot; PKR.done={}; if(PKR.s>=B.tot-0.01) PKR.s=null; pkDraw(); }
-  function pkpStep(dt){ var B=PKP.B; if(!PKR.on||!B) return false; if(PKR.hold>0){ PKR.hold-=dt; return true; } var s0=PKR.s||0, s1=s0+B.tot/Math.max(8,Math.min(45,B.tot/11))*dt; for(var i=0;i<B.stop.length;i++){ var q=B.D[B.stop[i].b]; if(q>s0-0.01&&q<=s1&&!PKR.done[i]&&q<B.tot-1){ PKR.done[i]=1; PKR.hold=1.1; s1=Math.max(s0,q); break; } } PKR.s=s1; if(s1>=B.tot){ PKR.s=B.tot; PKR.on=false; } return true; }
+  function pkpSp(){ if(PKR.v==null){ var v=4; try{ v=Number(localStorage.getItem('caroPkpV'))||4; }catch(e){} PKR.v=PKSPD.indexOf(v)>=0?v:4; } return PKR.v; }
+  function pkpSpeed(v){ PKR.v=PKSPD.indexOf(v)>=0?v:4; try{ localStorage.setItem('caroPkpV',String(PKR.v)); }catch(e){} pkDraw(); }
+  function pkpVel(B,s){ var a=pkpIdx(B.D,Math.max(0,s-4)), b=Math.min(B.n-1,pkpIdx(B.D,Math.min(B.tot,s+4))+1), t=0, z; for(z=a+1;z<=b;z++) t+=Math.min(4000,B.T[z]-B.T[z-1]); var v=t>0?(B.D[b]-B.D[a])/t*1000:2.5; return Math.max(0.7,Math.min(12,v)); }
+  function pkpStep(dt){ var B=PKP.B; if(!PKR.on||!B) return false; if(PKR.hold>0){ PKR.hold-=dt; return true; } var s0=PKR.s||0, s1=s0+pkpVel(B,s0)*pkpSp()*dt; for(var i=0;i<B.stop.length;i++){ var q=B.D[B.stop[i].b]; if(q>s0-0.01&&q<=s1&&!PKR.done[i]&&q<B.tot-1){ PKR.done[i]=1; PKR.hold=pkpSp()>=4?0.7:1.1; s1=Math.max(s0,q); break; } } PKR.s=s1; if(s1>=B.tot){ PKR.s=B.tot; PKR.on=false; } return true; }
   /* ── 위에서 본 길 : 화면 붙이기 (그리는 법은 위의 관제 화면 코드 그대로) ── */
   var PLC = { key: '', B: null, vk: '' };
   function floorStr(f) { return floorKo(f); }
@@ -2257,6 +2261,7 @@
     var L = pkpShow(B), sig = (L.length > 1 ? L.map(function (u) { return u.f.id; }).join(',') : '') + '|' + k;
     if (X.plFl._s !== sig) { X.plFl._s = sig; clear(X.plFl); if (L.length > 1) L.forEach(function (u) { X.plFl.appendChild(el('button', { cls: 'fplf' + (u.k === k ? ' on' : ''), type: 'button', text: pkpName(u.f), on: { click: function () { pkpFloor(u.f.id); } } })); }); }
     var ic = PKR.on ? '❚❚' : '▶'; if (X.plGo.textContent !== ic) { X.plGo.textContent = ic; X.plGo.setAttribute('aria-label', PKR.on ? '멈춤' : '들어올 때부터 다시 달려 보기'); }
+    var sp = pkpSp() + '배'; if (X.plSp.textContent !== sp) X.plSp.textContent = sp;
     var v = Math.round((PKR.s == null ? 1 : PKR.s / Math.max(0.01, B.tot)) * 1000); if (Number(X.plRg.value) !== v && (PKR.on || document.activeElement !== X.plRg)) X.plRg.value = v;
     var x; if (PKR.s == null) x = Math.round(B.tot) + ' m · 왼쪽 ' + B.turn[0] + '번 · 오른쪽 ' + B.turn[1] + '번 꺾음'; else { var i = pkpIdx(B.D, PKR.s), a = pkpAt(B.Q, B.D, PKR.s), tm = B.T[i] + (B.T[Math.min(B.n - 1, i + 1)] - B.T[i]) * a.f; x = (B.timed ? hm(tm) + ' · ' : '') + Math.round(PKR.s) + ' / ' + Math.round(B.tot) + ' m'; }
     if (X.plTx.textContent !== x) X.plTx.textContent = x;
@@ -2266,7 +2271,8 @@
     X.plCv = el('canvas', { cls: 'fpkc', 'aria-label': '위에서 본 길' }); X.plFl = el('div', { cls: 'fplfl' });
     X.plGo = el('button', { cls: 'fplgo', type: 'button', text: '▶', 'aria-label': '들어올 때부터 다시 달려 보기', on: { click: function () { pkpPlay(); pkRun(); } } });
     X.plRg = el('input', { type: 'range', min: '0', max: '1000', value: '1000', 'aria-label': '길 위의 자리', on: { input: function () { pkpSeek(X.plRg.value); } } }); X.plTx = el('small');
-    X.plWrap = el('div', { cls: 'fpkwrap fplwrap' }, [X.plCv, X.plFl, el('div', { cls: 'fplbar' }, [X.plGo, el('div', null, [X.plRg, X.plTx])])]);
+    X.plSp = el('button', { cls: 'fplsp', type: 'button', text: pkpSp() + '배', 'aria-label': '재생 속도 바꾸기', on: { click: function () { pkpSpeed(PKSPD[(PKSPD.indexOf(pkpSp()) + 1) % PKSPD.length]); } } });   /* 누를 때마다 1 · 2 · 4 · 8배 (1배 = 실제로 달린 빠르기) */
+    X.plWrap = el('div', { cls: 'fpkwrap fplwrap' }, [X.plCv, X.plFl, el('div', { cls: 'fplbar' }, [X.plGo, el('div', null, [X.plRg, X.plTx]), X.plSp])]);
     var P = {}, pin = null, last = 0, pos = function (e) { var r = X.plWrap.getBoundingClientRect(); return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - (r.height / 2 - 19) }; };
     var zoom = function (z, x, y) { z = Math.max(1, Math.min(12, z)); var k = z / PKP.z; PKP.ox = x - (x - PKP.ox) * k; PKP.oy = y - (y - PKP.oy) * k; PKP.z = z; if (z <= 1.001) { PKP.z = 1; PKP.ox = PKP.oy = 0; } plPaint(); };
     var two = function () { var k = Object.keys(P); if (k.length < 2) return null; var a = P[k[0]], b = P[k[1]]; return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
