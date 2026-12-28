@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.27';
+  var VER = '1.2.28';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1534,11 +1534,13 @@
     var a = [];
     if (c.vbat != null) a.push(el('span', { cls: 'fchip' + (c.vbat >= 5 && c.vbat < 11.6 && !c.nap ? ' warn' : ''), title: '차 배터리 전압' }, icon('bat'), c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' : '측정 안 됨'));
     if (c.fuel != null) a.push(el('span', { cls: 'fchip' + (c.fuel <= 15 ? ' warn' : ''), title: '연료' }, icon('fuel'), c.fuel + '%'));
+    if (c.soc != null) a.push(el('span', { cls: 'fchip' + (c.soc <= 20 && c.chg !== 3 ? ' warn' : ''), title: '주행 배터리' }, icon('fuel'), c.soc + '%' + (c.chg === 3 ? ' 충전 중' : '')));   // ★[1.2.28] 전기차
     if (!c.rent && c.inPark && c.floor != null) a.push(el('span', { cls: 'fchip', title: '주차장 층' }, icon('layers'), floorKo(c.floor)));
     if (c.st !== 'none') a.push(el('span', { cls: 'fchip', title: '통신 신호' }, sigBars(c.sig)));
     if (c.age != null && c.st !== 'none') a.push(el('span', { cls: 'fchip mute', title: '마지막 보고' }, icon('clock'), agoSec(c.age)));
     return a;
   }
+  function evTxt(c) { var a = c.socAge; return c.soc == null ? '아직 못 읽음' : c.soc + '%' + ({ 2: ' · 충전기 꽂음', 3: ' · 충전 중', 4: ' · 충전 다 됨' }[c.chg] || '') + (a != null && a >= 600 ? ' · ' + agoSec(a) : ''); }   // ★[1.2.28]
   function dayBar(c) {
     var f = FD.feed || {}, h0 = f.h0 || 6, h1 = f.h1 || 24, sp = Math.max(1, h1 - h0), now = f.nowH;
     var bar = el('div', { cls: 'fbar', title: '오늘 대여 (' + h0 + '시 ~ ' + h1 + '시)' });
@@ -1654,9 +1656,10 @@
       el('button', { cls: 'ib', type: 'button', title: '닫기', 'aria-label': '닫기', id: 'fClose', on: { click: fieldClose } }, icon('x'))]);
     var cells = [['지금 상태', c.main || '—'], ['자세히', c.sub || '—'],
       ['차 배터리', c.vbat == null ? '—' : c.vbat >= 5 ? c.vbat.toFixed(1) + 'V' + (c.nap ? ' · 차가 잠듦' : c.vbat < 11.6 ? ' · 방전 주의' : '') : '측정 안 됨'],
-      ['연료', c.fuel == null ? '—' : c.fuel + '%'],
+      c.ev ? ['주행 배터리', evTxt(c)] : ['연료', c.fuel == null ? '—' : c.fuel + '%'],
       ['위치', c.rent ? '대여 중 — 표시 안 함' : (c.inPark && c.floor != null ? '주차장 ' + floorKo(c.floor) : (c.lat != null ? '아래 지도 단추' : '기록 없음'))],
       ['마지막 보고', c.st === 'none' ? '기기 없음' : agoSec(c.age)]];
+    if (c.odo != null) cells.splice(4, 0, ['주행거리', c.odo.toLocaleString('ko-KR') + ' km']);   // ★[1.2.28]
     clear(X.info);
     add(X.info, [el('h4', null, icon('car'), '차량 상태'), el('div', { cls: 'finfo' }, cells.map(function (x) { return el('div', null, el('small', { text: x[0] }), el('b', { text: x[1] })); }))]);
     if (c.immob) X.info.appendChild(el('div', { cls: 'fnote res-bad', text: '시동 차단이 걸려 있습니다 — 풀기는 관제(PC)에서만 할 수 있습니다.' }));
