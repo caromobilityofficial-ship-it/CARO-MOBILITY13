@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.30';
+  var VER = '1.2.31';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1480,7 +1480,7 @@
     var k = FD.open, rq = {};
     if (k) { rq.car = k; rq.pkKey = (FD.pk && FD.pk.car === k) ? FD.pk.key : ''; }
     call('fieldBoard', rq).then(function (r) {
-      FD.err = ''; FD.feed = r; FD.at = Date.now();
+      FD.err = ''; FD.feed = r; FD.at = Date.now(); try { gpCars(r.cars || []); } catch (e) { try { console.error(e); } catch (x) {} }
       if (k && FD.open === k) {
         FD.detail = r.detail || null;
         var pk = r.detail && r.detail.pk;
@@ -1682,7 +1682,7 @@
   }
   function mapAreaUpdate(c) {
     var X = FD.sheet; if (!X || !X.mapBox || c.rent || c.lat == null || c.lng == null) return;
-    X.mapNote.textContent = (c.inPark && c.floor != null) ? '주차장 ' + floorKo(c.floor) + ' — 지하에서는 지도의 점이 입구 쪽에 보일 수 있습니다. 주차장 안 자리는 아래 원기둥을 보세요.' : (!c.live ? '위성 신호가 약해 마지막으로 잡힌 위치입니다.' : '');
+    X.mapNote.textContent = (c.inPark && c.floor != null) ? '주차장 ' + floorKo(c.floor) + (c.gp === '옮김' || c.gp === '안에 있음' ? ' — 지도의 점은 기기가 센서로 잰 자리입니다(10m 안팎 다를 수 있음). 들어온 길은 아래 원기둥을 보세요.' : ' — 지하에서는 지도의 점이 입구 쪽에 보일 수 있습니다. 주차장 안 자리는 아래 원기둥을 보세요.') : (!c.live ? '위성 신호가 약해 마지막으로 잡힌 위치입니다.' : '');
     fsMapSet(c);
   }
   function staffArea(c) {
@@ -1874,6 +1874,56 @@
     M.destroy = function () { M.dead = true; M.ready = []; try { if (M.kind === 'leaflet') M.l.remove(); } catch (e) {} };
     return M;
   }
+  /* ═══ ★[1.2.31] 지하에 세운 차의 점은 그 건물 안에 ═══
+     지하에서는 기기가 센서로 자리를 세므로 조금씩 어긋난다(12/29 : 건물 옆 철길에 찍힘). 주차장은 들어간 건물의 대지 밖으로 나갈 수 없다
+     → 들어간 자리 둘레와 세운 자리 쪽을 카카오 '주소 찾기' 로 물어 그 건물을 알아내고, 점이 밖이면 그 건물 안에서 가장 가까운 자리로 옮긴다.
+     답은 화면이 떠 있는 동안만 기억한다. 한 주차에 1200번까지만 묻고, 달리는 동안에는 묻지 않는다(들어간 자리에 두었다가 서면 옮긴다) */
+  var GP = { A: {}, q: [], qk: {}, run: 0, gc: null, off: false, LIM: 1200, err: 0, hold: 0, n: {}, fix: {}, G: 3, KY: 111320, KX: 111320 * Math.cos(37.5 * 0.0174532925) };
+  function gpK(i, j) { return i + '_' + j; }
+  function gpAt(i, j) { return GP.A[gpK(i, j)]; }
+  /* en 들어간 자리 · la,lo 기기가 말한 자리 → {need 물을 칸, at 놓을 자리(모르면 null)} */
+  function gpNear(en, la, lo) {
+    var G = GP.G, need = [], nk = {}, ei = Math.round(en[0] * GP.KY / G), ej = Math.round(en[1] * GP.KX / G), pi = la * GP.KY / G, pj = lo * GP.KX / G, kc = GP.KY * Math.cos(en[0] * 0.0174532925) / GP.KX, i, j, k;
+    var want = function (a, b) { var z = gpK(a, b); if (GP.A[z] === undefined && !nk[z]) { nk[z] = 1; need.push([a, b]); } }, dist = function (a, b) { var x = (b - pj) * kc, y = a - pi; return Math.sqrt(x * x + y * y) * G; };
+    var L = [], sx = pj - ej, sy = pi - ei, sl = Math.sqrt(sx * sx + sy * sy) || 1; for (i = -4; i <= 4; i++) for (j = -4; j <= 4; j++) if (i * i + j * j <= 17) L.push([ei + i, ej + j, Math.sqrt(i * i + j * j)]);
+    for (k = 5; k <= Math.min(18, sl); k++) L.push([Math.round(ei + sy / sl * k), Math.round(ej + sx / sl * k), k]);
+    L.forEach(function (c) { want(c[0], c[1]); }); if (need.length) return { need: need, at: null };
+    var V = {}, lots = {}, top = '', tv = 0; L.forEach(function (c) { var a = gpAt(c[0], c[1]); if (a.r) V[a.r] = (V[a.r] || 0) + 1 / (1 + c[2] / 6); }); Object.keys(V).forEach(function (r) { if (V[r] > tv) { tv = V[r]; top = r; } }); if (tv < 1.2) return { need: [], at: null, why: '건물 없음' };
+    var inn = function (a, b) { var z = gpAt(a, b); return z === undefined ? -1 : ((z.r === top || (!z.r && lots[z.l])) ? 1 : 0); };
+    L.forEach(function (c) { var a = gpAt(c[0], c[1]); if (a.r === top && a.l) lots[a.l] = 1; });
+    var p0 = [Math.round(pi), Math.round(pj)]; want(p0[0], p0[1]); if (need.length) return { need: need, at: null }; if (inn(p0[0], p0[1]) === 1) return { need: [], at: [la, lo], why: '안에 있음' };
+    var cur = null, cd = 1e9; L.forEach(function (c) { if (gpAt(c[0], c[1]).r === top) { var d = dist(c[0], c[1]); if (d < cd) { cd = d; cur = c; } } }); if (!cur) return { need: [], at: null, why: '건물 없음' };
+    for (var st = 0; st < 140; st++) { var best = null, bd = cd - 0.01, un = 0; for (i = -2; i <= 2; i++) for (j = -2; j <= 2; j++) { if (!i && !j) continue; var a = cur[0] + i, b = cur[1] + j, d = dist(a, b); if (d >= bd) continue; var v = inn(a, b); if (v < 0) { want(a, b); un++; } else if (v === 1) { bd = d; best = [a, b]; } } if (un) return { need: need, at: null }; if (!best) break; cur = best; cd = bd; }
+    /* 벽에 딱 붙지 않게 : 가까운 칸 가운데 네 이웃이 모두 안인 칸 */
+    var fin = null, fd = 1e9; for (i = -2; i <= 2; i++) for (j = -2; j <= 2; j++) { var a2 = cur[0] + i, b2 = cur[1] + j; want(a2, b2); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (z) { want(a2 + z[0], b2 + z[1]); }); } if (need.length) return { need: need, at: null };
+    for (i = -2; i <= 2; i++) for (j = -2; j <= 2; j++) { var a3 = cur[0] + i, b3 = cur[1] + j; if (inn(a3, b3) !== 1) continue; if ([[1, 0], [-1, 0], [0, 1], [0, -1]].every(function (z) { return inn(a3 + z[0], b3 + z[1]) === 1; })) { var d3 = dist(a3, b3); if (d3 < fd) { fd = d3; fin = [a3, b3]; } } }
+    fin = fin || cur; return { need: [], at: [fin[0] * G / GP.KY, fin[1] * G / GP.KX], why: '옮김', d: dist(fin[0], fin[1]) };
+  }
+  function gpPump() {
+    if (!GP.q.length || Date.now() < GP.hold) { if (GP.q.length) { GP.q = []; GP.qk = {}; } return; }
+    if (!GP.gc) { try { if (!(window.kakao && kakao.maps && kakao.maps.services && kakao.maps.services.Geocoder)) { GP.q = []; GP.qk = {}; GP.off = true; gpDone(); return; } GP.gc = new kakao.maps.services.Geocoder(); } catch (e) { GP.q = []; GP.qk = {}; return; } }
+    while (GP.run < 6 && GP.q.length) gpOne(GP.q.shift());
+  }
+  function gpOne(it) {
+    var done = false, to = 0, z = gpK(it[0], it[1]), fin = function (v) { if (done) return; done = true; clearTimeout(to); GP.run--; delete GP.qk[z]; if (v) { GP.A[z] = v; GP.err = 0; } else if (++GP.err >= 6) { GP.err = 0; GP.hold = Date.now() + 60000; GP.q = []; GP.qk = {}; } if (GP.q.length) gpPump(); else if (!GP.run) gpDone(); };
+    GP.run++; GP.n[it[2]] = (GP.n[it[2]] || 0) + 1; to = setTimeout(function () { fin(null); }, 7000);
+    try { GP.gc.coord2Address(it[1] * GP.G / GP.KX, it[0] * GP.G / GP.KY, function (res, st) { var S = kakao.maps.services.Status; if (st === S.ZERO_RESULT) return fin({ l: '', r: '' }); if (st !== S.OK || !res || !res[0]) return fin(null); var a = res[0].address, r = res[0].road_address, s = function (x) { return x == null ? '' : String(x); };
+      fin({ l: a ? (s(a.region_3depth_name) + ' ' + s(a.main_address_no) + '-' + s(a.sub_address_no)) : '', r: (r && r.underground_yn !== 'Y') ? (s(r.road_name) + ' ' + s(r.main_building_no) + '-' + s(r.sub_building_no)) : '' }); }); } catch (e) { fin(null); }
+  }
+  var gpT = 0; function gpDone() { if (gpT) return; gpT = setTimeout(function () { gpT = 0; try { if (FD.feed) { gpCars(FD.feed.cars || []); fmDraw(); var c = fieldCar(FD.open); if (c) mapAreaUpdate(c); } } catch (e) { try { console.error(e); } catch (x) {} } }, 60); }
+  /* 받은 차 목록에 : 지하에 세운 차의 자리를 건물 안으로 (기기가 말한 자리는 lat0 · lng0 에 남긴다) */
+  function gpCars(cars) {
+    cars.forEach(function (c) { if (c.rent || !c.inPark || !c.ent || typeof c.lat !== 'number' || typeof c.lng !== 'number') return; if (c.lat0 == null) { c.lat0 = c.lat; c.lng0 = c.lng; }
+      var key = c.k + '|' + c.ent[0].toFixed(5) + ',' + c.ent[1].toFixed(5), pk = key + '|' + c.lat0.toFixed(5) + ',' + c.lng0.toFixed(5), F = GP.fix[c.k]; if (F && F.pk === pk) { c.lat = F.at[0]; c.lng = F.at[1]; c.gp = F.why; return; }
+      var put = function (la, lo, why) { c.lat = la; c.lng = lo; c.gp = why; }, old = F && F.key === key ? F : null;
+      if (GP.off || c.st === 'drive' || c.spd > 3) { if (old) put(old.at[0], old.at[1], old.why); else put(c.ent[0], c.ent[1], '입구'); return; }      // 물어볼 수 없거나 달리는 중 : 앞서 맞춘 자리 → 들어간 자리
+      var r = null; try { r = gpNear(c.ent, c.lat0, c.lng0); } catch (e) { put(c.lat0, c.lng0, ''); return; }
+      if (r.at) { GP.fix[c.k] = { pk: pk, key: key, at: r.at, why: r.why }; put(r.at[0], r.at[1], r.why); return; }
+      if (!r.need.length || (GP.n[key] || 0) >= GP.LIM) { put(c.lat0, c.lng0, ''); return; }                                                       // 건물이 없는 곳(공영 지하주차장 등) : 기기가 말한 그대로
+      if (old) put(old.at[0], old.at[1], old.why); else put(c.ent[0], c.ent[1], '묻는 중');
+      r.need.forEach(function (q) { var z = gpK(q[0], q[1]); if (!GP.qk[z] && (GP.n[key] || 0) < GP.LIM) { GP.qk[z] = 1; GP.q.push([q[0], q[1], key]); } }); });
+    if (GP.q.length) kakaoWhen(function (ok) { if (ok) gpPump(); else { GP.q = []; GP.qk = {}; GP.off = true; gpDone(); } });
+  }
   function floorShort(fl) { if (fl == null || !isFinite(fl)) return ''; var f = Math.round(fl * 2) / 2; return f >= 1 ? f + 'F' : 'B' + (1 - f); }
   function fieldPin(c, cur) {
     var fl = (c.inPark && c.floor != null) ? floorShort(c.floor) : '';
@@ -2009,7 +2059,7 @@
     out.z=z; out.f=K.map(function(q){ return L[q].c; }); out.L=L; out.on=true; out.FM={}; Object.keys(FM||{}).forEach(function(c){ out.FM[c]=FM[c]; }); L.forEach(function(q){ if(q.c!=null) out.FM[String(q.c)]=q.z; }); return out; }
   function pkFlatten(m) {
     try {
-      var FM = m.fm || {}; if (FM['1'] != null && Math.abs(FM['1']) < 0.8 && Object.keys(FM).some(function (k) { return Number(k) < 1 && Math.abs(FM[k]) < 0.8; })) delete FM['1']; if (FM['1'] != null && Math.abs(FM['1']) < 2.6) FM['1'] = 0;
+      var FM = m.fm || {}; if (FM['1'] != null && Math.abs(FM['1']) < 0.8 && Object.keys(FM).some(function (k) { return Number(k) < 1 && Math.abs(FM[k]) < 0.8; })) delete FM['1']; { var ub = null; Object.keys(FM).forEach(function (k) { if (Number(k) < 1 && (ub == null || FM[k] > ub)) ub = FM[k]; }); if (ub != null && ub < -1.2 && FM['1'] != null && FM['1'] - ub < 1.2) FM['1'] = 0; } if (FM['1'] != null && Math.abs(FM['1']) < 2.6) FM['1'] = 0;   /* ★[1.2.31] 1층이 지하층보다 높지 않을 수는 없다 */
       var Q = m.pts.map(function (p) { return { x: p[0], y: p[1], a: p[2] }; }); if (Q.length < 2) return m;
       var R = pkFlat(Q, null, FM, !!m.live, {}, !m.live && !!(m.h && m.h.out)), n = Q.length, la = Q[n - 1].a, lz = R.z[n - 1], a = m.cur[2], z = lz, f = (typeof m.curF === 'number') ? FM[String(Math.round(m.curF * 2) / 2)] : null;
       m.pts = m.pts.map(function (p, i) { return [p[0], p[1], R.z[i], p[3], p[4]]; }); m.fm = R.FM; m.F_ = R.f; m.L_ = R.L; f = (typeof m.curF === 'number') ? R.FM[String(Math.round(m.curF * 2) / 2)] : null;
