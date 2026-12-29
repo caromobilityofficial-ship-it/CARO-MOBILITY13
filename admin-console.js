@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.34';
+  var VER = '1.2.35';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -649,8 +649,11 @@
     var vbat = num(d.vbat), batLow = num(d.batLow), protNext = num(d.protNext);
     var lowbat = vbat != null && vbat >= 5 && vbat < ((batLow > 0 ? batLow : 11.6) + 0.05) && d.acc !== true;
     var win = d.prot === true ? (((protNext > 0 ? Math.min(protNext, 300) : 240) + 20) * 60000) : (d.park === true ? 630000 : (lowbat ? 1230000 : 150000));
-    return d.status === 'online' && now - ls < win + 60000;
+    if (d.status === 'online' && now - ls < win + 60000) return true;
+    return d.status === 'online' && now - liveAt(d) < 180000;      /* ★1.2.35 : 지하에서 자세한 보고가 늦어도 작은 신호가 오면 살아 있는 차 */
   }
+  /* 관제 화면이 적어 둔 마지막 작은 신호 시각 (주차장 안의 차만 적힌다) */
+  function liveAt(d) { try { var o = JSON.parse(localStorage.getItem('caroUdp_' + d._id) || 'null'); return o && typeof o.at === 'number' ? o.at : 0; } catch (e) { return 0; } }
   function inboxNew(d) { var v = d.status || 'new'; return v === 'received' || v === 'new'; }
   function inboxTs(d) { if (d.createdTs) return d.createdTs; if (d.createdAtMs) return d.createdAtMs; return toMs(d.createdAt); }
   function debtTs(d) { return d.createdTs || d.ts || toMs(d.createdAt) || 0; }
