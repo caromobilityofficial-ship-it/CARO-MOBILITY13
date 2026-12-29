@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.28';
+  var VER = '1.2.29';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -2218,7 +2218,7 @@
       if(u.ri===0){ g.fillStyle=GR; g.beginPath(); g.moveTo(q[0][0],q[0][1]-8); g.lineTo(q[0][0]+7,q[0][1]+5); g.lineTo(q[0][0]-7,q[0][1]+5); g.closePath(); g.fill(); pill(q[0][0],q[0][1],f.c===1||!f.c?'입구':'들어온 곳',GR,LT?'#fff':'#0f1512'); }
       else if(sm(pr)) pill(q[0][0],q[0][1],pkpName(pr)+'에서 '+(pr.z>f.z?'내려옴':'올라옴'),GR,LT?'#fff':'#0f1512');
       if(sm(nx)&&vis(V[m-1].s)) pill(q[m-1][0],q[m-1][1],pkpName(nx)+'로 '+(nx.z<f.z?'내려감':'올라감'),LT?'#8a6a26':'#dcc28f',LT?'#fff':'#15161a'); });
-    B.stop.forEach(function(s){ if(s.k!==k) return; var sD=B.D[s.b]; if(!vis(B.D[s.a])) return; var p=pkpOn(gm,sD)||pkpOn(gm,B.D[s.a]); if(!p) return; var c=XY(p.x,p.y), mn=Math.round((s.t1-s.t0)/60000); g.fillStyle=PK; g.beginPath(); if(g.roundRect) g.roundRect(c[0]-8,c[1]-8,16,16,4); else g.rect(c[0]-8,c[1]-8,16,16); g.fill(); g.fillStyle=PKt; g.font='800 11px '+FONT; g.textAlign='center'; g.textBaseline='middle'; g.fillText('P',c[0],c[1]+0.5); BX.push([c[0]-9,c[1]-9,18,18]); pill(c[0],c[1],pkHm(s.t0)+' 세움 · '+(mn>=60?Math.floor(mn/60)+'시간 '+(mn%60)+'분':mn+'분'),PK,PKt,[14,22,32]); });
+    B.stop.forEach(function(s){ if(s.k!==k) return; var sD=B.D[s.b]; if(!vis(B.D[s.a])) return; var p=pkpOn(gm,sD)||pkpOn(gm,B.D[s.a]); if(!p) return; var c=XY(p.x,p.y), mn=Math.round((((S.live&&s.b>=n-1)?Math.max(s.t1,Date.now()):s.t1)-s.t0)/60000); g.fillStyle=PK; g.beginPath(); if(g.roundRect) g.roundRect(c[0]-8,c[1]-8,16,16,4); else g.rect(c[0]-8,c[1]-8,16,16); g.fill(); g.fillStyle=PKt; g.font='800 11px '+FONT; g.textAlign='center'; g.textBaseline='middle'; g.fillText('P',c[0],c[1]+0.5); BX.push([c[0]-9,c[1]-9,18,18]); pill(c[0],c[1],pkHm(s.t0)+' 세움 · '+(mn>=60?Math.floor(mn/60)+'시간 '+(mn%60)+'분':mn+'분'),PK,PKt,[14,22,32]); });
     /* 순서 번호 */
     B.gap.forEach(function(u){ var c0=pkpOn(gm,(u[0]+u[1])/2), k0=B.K[pkpIdx(B.D,u[0])]; if(!c0||k0!==k||!vis(u[1])) return; var w=XY(c0.x,c0.y); pill(w[0],w[1],'이 사이 기록 없음',LT?'#8b929d':'#565c67',LT?'#fff':'#eef0f3',[10,18]); });
     B.node.forEach(function(s,z){ if(!vis(s)||(B.gap.length&&pkpGap(B,s))) return; var p=pkpOn(gm,s); if(!p) return; var kk=B.K[Math.min(n-1,pkpIdx(B.D,s))]; if(kk!==k&&B.fl.length>1&&z) return; var c=XY(p.x,p.y); if(z===0&&n) return; var t=String(z), w=t.length>1?19:16, b=put(c[0],c[1],w,16,[8,13,19]); if(b.c>=60&&BX.length>6){ BX.pop(); return; } g.strokeStyle='rgba('+pkOrd(s/tot,LT)+',1)'; g.lineWidth=1.4; g.beginPath(); g.moveTo(c[0],c[1]); g.lineTo(b.x+w/2,b.y+8); g.stroke(); g.fillStyle=LT?'#ffffff':'#14161b'; g.beginPath(); if(g.roundRect) g.roundRect(b.x,b.y,w,16,8); else g.rect(b.x,b.y,w,16); g.fill(); g.stroke(); g.fillStyle=INK; g.font='700 10.5px '+FONT; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t,b.x+w/2,b.y+8.5); });
