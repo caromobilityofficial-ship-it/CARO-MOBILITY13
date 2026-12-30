@@ -1,12 +1,12 @@
 {
  "app": "caro-console",
- "seq": 44,
- "v": "1.2.36",
- "zip": "console-1.2.36.zip",
- "size": 2777068,
- "sha256": "cea8088a5e619e142223b997694e8dcc0617bb3a967baae4279dbb11965e658c",
+ "seq": 45,
+ "v": "1.2.37",
+ "zip": "console-1.2.37.zip",
+ "size": 2783148,
+ "sha256": "93248f69cc3cfe8b50f42f93fde14054c6929618f1dc6b7868cddf4763b2fda6",
  "minShell": "1.0.0",
- "date": "2026-12-29 17:58",
+ "date": "2026-12-30 03:01",
  "files": 46,
- "sig": "xY33xIexqD0FmuUeBSPCMMRtqAa_9mfPR8F1wDa6HZtRxdpPomtrrGQfJSzJqO6qDmcR7CY9xOGXAThyiCgGtw"
+ "sig": "AoHP5fZH3kFA_Ni_05RPU5HTyZF_mYlEdhz59IfRqBTgRhGFim1hFByEGaiiHn-hPwILCWZUJ5tERAeIo1PWmA"
 }
