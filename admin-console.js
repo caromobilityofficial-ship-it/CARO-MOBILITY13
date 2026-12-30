@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.37';
+  var VER = '1.2.38';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
