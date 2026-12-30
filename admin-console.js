@@ -9,7 +9,7 @@
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
-  var VER = '1.2.47';
+  var VER = '1.2.48';
   var OWNER_EMAIL = 'caro.mobility.official@gmail.com';
   var STAFF_DOMAIN = 'caromobility.kr';
   var LOCK_MIN = 10;
@@ -1203,9 +1203,26 @@
     pad.appendChild(el('div', { cls: 'toolbar' }, who, what, el('button', { cls: 'btn sm pri', type: 'button', text: '찾기', on: { click: function () { load(true); } } })));
     pad.appendChild(holder); pad.appendChild(el('div', { style: 'margin-top:10px' }, more));
     pad.appendChild(el('div', { cls: 'note', text: '서버 기능을 부른 모든 직원 작업(성공 · 거부)이 남습니다. 화면에서 직접 고친 차량 · 요금 · 공지 등은 다음 단계에서 함께 남깁니다.' }));
+    if (!FIELD) pad.appendChild(errCard());      /* ★[v1.2.48] */
     more.addEventListener('click', function () { load(false); });
     who.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(true); });
     load(true);
+  }
+
+  /* ★[v1.2.48] 이 PC 의 프로그램 오류 — 화면에서 난 오류를 모아 둔 것(caro-err.js). 어디로도 보내지 않는다. 캡처하거나 파일로 저장해 보내면 고칠 수 있다 */
+  function errCard() {
+    var card = el('div', { cls: 'card', style: 'margin-top:16px' }), E = window.caroErr;
+    function draw() {
+      var L = E ? E.list().slice().sort(function (a, b) { return b.t - a.t; }) : [];
+      clear(card).appendChild(el('div', { cls: 'ch' }, el('h3', { text: '이 PC 의 프로그램 오류 ' + (L.length ? L.length + '가지' : '없음') }),
+        L.length ? el('button', { cls: 'more', type: 'button', text: '파일로 저장', on: { click: function () { try { var b = new Blob([JSON.stringify({ ver: VER, at: new Date().toISOString(), errs: L }, null, 1)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'caro_errors_' + fmtTime(Date.now()).replace(/[^0-9]+/g, '-').replace(/^-|-$/g, '') + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); } catch (e) { toast('저장하지 못했습니다.'); } } } }) : null,
+        L.length ? el('button', { cls: 'more', type: 'button', text: '비우기', on: { click: function () { E.clear(); draw(); } } }) : null));
+      if (!L.length) { card.appendChild(el('div', { cls: 'empty', text: '모아 둔 오류가 없습니다.' })); return; }
+      var tb = el('tbody'), t = el('table', { cls: 'tbl' }, el('thead', null, el('tr', null, ['마지막', '화면', '횟수', '내용'].map(function (h) { return el('th', { text: h }); }))), tb);
+      L.slice(0, 20).forEach(function (x) { tb.appendChild(el('tr', null, el('td', { text: fmtTime(x.t) }), el('td', { text: (E.name[x.p] || x.p) + ' · ' + (x.k || '') }), el('td', { text: String(x.n || 1) }), el('td', null, el('span', { text: x.m }), x.w ? el('span', { cls: 'sub', text: x.w }) : null))); });
+      card.appendChild(t); if (L.length > 20) card.appendChild(el('div', { cls: 'note', text: '최근 20가지만 보입니다. 나머지는 파일로 저장하면 들어 있습니다.' }));
+    }
+    draw(); return card;
   }
 
   /* ───────── 찾기 (Ctrl + K) — 메뉴 · 차량 · 예약번호 ───────── */
